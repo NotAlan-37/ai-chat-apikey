@@ -1,29 +1,56 @@
 package com.damar.aichat
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 data class ProviderDef(
     val id: String,
     val name: String,
     val defaultBase: String,
     val models: List<String>,
-    val requiresKey: Boolean = true
+    val requiresKey: Boolean = true,
+    val anthropic: Boolean = false
 )
 
 object Providers {
+    const val DEFAULT_SYSTEM_PROMPT =
+        "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain."
+    const val DEFAULT_USER_NAME = "Damar"
+
     val list: List<ProviderDef> = listOf(
-        ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1", listOf("deepseek-chat", "deepseek-reasoner")),
-        ProviderDef("openai", "OpenAI", "https://api.openai.com/v1", listOf("gpt-4o-mini", "gpt-4o")),
-        ProviderDef("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", listOf("gemini-2.0-flash", "gemini-2.5-flash")),
-        ProviderDef("claude", "Claude", "https://api.anthropic.com/v1", listOf("claude-sonnet-4-5", "claude-haiku-4-5")),
-        ProviderDef("custom", "OpenAI-compatible", "https://api.openai.com/v1", listOf("gpt-4o-mini"), requiresKey = false)
+        ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1",
+            listOf("deepseek-chat", "deepseek-reasoner")),
+        ProviderDef("openai", "OpenAI", "https://api.openai.com/v1",
+            listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini")),
+        ProviderDef("gemini", "Gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")),
+        ProviderDef("claude", "Claude", "https://api.anthropic.com/v1",
+            listOf("claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-7"),
+            anthropic = true),
+        ProviderDef("custom", "Server sendiri", "http://192.168.1.10:11434/v1",
+            listOf("llama3.1", "qwen2.5"), requiresKey = false)
     )
+
     fun byId(id: String): ProviderDef = list.firstOrNull { it.id == id } ?: list.first()
 }
 
-data class Msg(val role: String, val content: String)
+data class Msg(
+    val id: String = UUID.randomUUID().toString(),
+    val role: String,
+    val content: String,
+    val providerId: String = ""
+)
 
 data class Conversation(
     var id: String,
@@ -34,37 +61,106 @@ data class Conversation(
     val messages: MutableList<Msg>
 )
 
+/** Enkripsi API key dengan kunci AES-GCM di AndroidKeyStore. */
+object SecretBox {
+    private const val ALIAS = "aichat_secret_v1"
+    private const val PREFIX = "enc1:"
+    private const val LEGACY_PLAIN = "plain:"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(
+                ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    fun encrypt(plain: String): String {
+        if (plain.isEmpty()) return ""
+        return try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, key())
+            val enc = c.doFinal(plain.toByteArray(Charsets.UTF_8))
+            PREFIX + Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(enc, Base64.NO_WRAP)
+        } catch (e: Exception) {
+            LEGACY_PLAIN + plain
+        }
+    }
+
+    fun decrypt(stored: String): String {
+        if (stored.isEmpty()) return ""
+        if (stored.startsWith(LEGACY_PLAIN)) return stored.removePrefix(LEGACY_PLAIN)
+        if (!stored.startsWith(PREFIX)) return stored
+        return try {
+            val parts = stored.removePrefix(PREFIX).split(":")
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val data = Base64.decode(parts[1], Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            String(c.doFinal(data), Charsets.UTF_8)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+}
+
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)
 
-    fun getKey(providerId: String): String = prefs.getString("key_" + providerId, "") ?: ""
-    fun setKey(providerId: String, value: String) { prefs.edit().putString("key_" + providerId, value).apply() }
+    fun getKey(providerId: String): String =
+        SecretBox.decrypt(prefs.getString("key_" + providerId, "") ?: "")
 
-    fun getBase(providerId: String, def: String): String = prefs.getString("base_" + providerId, def) ?: def
-    fun setBase(providerId: String, value: String) { prefs.edit().putString("base_" + providerId, value).apply() }
+    fun setKey(providerId: String, value: String) {
+        prefs.edit().putString("key_" + providerId, SecretBox.encrypt(value.trim())).apply()
+    }
 
-    fun getModel(providerId: String, def: String): String = prefs.getString("model_" + providerId, def) ?: def
-    fun setModel(providerId: String, value: String) { if (value.isNotBlank()) prefs.edit().putString("model_" + providerId, value).apply() }
+    fun getBase(providerId: String, def: String): String =
+        prefs.getString("base_" + providerId, def) ?: def
+
+    fun setBase(providerId: String, value: String) {
+        prefs.edit().putString("base_" + providerId, value.trim()).apply()
+    }
+
+    fun getModel(providerId: String, def: String): String =
+        prefs.getString("model_" + providerId, def) ?: def
+
+    fun setModel(providerId: String, value: String) {
+        if (value.isNotBlank()) prefs.edit().putString("model_" + providerId, value.trim()).apply()
+    }
 
     var activeProvider: String
         get() = prefs.getString("active_provider", "deepseek") ?: "deepseek"
         set(v) { prefs.edit().putString("active_provider", v).apply() }
 
     var temperature: Float
-        get() = prefs.getFloat("temperature", 0.7f)
-        set(v) { prefs.edit().putFloat("temperature", v).apply() }
+        get() = prefs.getFloat("temperature", 0.7f).coerceIn(0f, 2f)
+        set(v) { prefs.edit().putFloat("temperature", v.coerceIn(0f, 2f)).apply() }
 
     var systemPrompt: String
-        get() = prefs.getString("system_prompt", "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain.") ?: ""
+        get() = prefs.getString("system_prompt", Providers.DEFAULT_SYSTEM_PROMPT) ?: ""
         set(v) { prefs.edit().putString("system_prompt", v).apply() }
 
     var userName: String
-        get() = prefs.getString("user_name", "Damar") ?: "Damar"
+        get() = prefs.getString("user_name", Providers.DEFAULT_USER_NAME) ?: ""
         set(v) { prefs.edit().putString("user_name", v).apply() }
 
     var streamingEnabled: Boolean
         get() = prefs.getBoolean("streaming", true)
         set(v) { prefs.edit().putBoolean("streaming", v).apply() }
+
+    /** "system" | "light" | "dark" */
+    var themeMode: String
+        get() = prefs.getString("theme_mode", "system") ?: "system"
+        set(v) { prefs.edit().putString("theme_mode", v).apply() }
 
     fun loadConversations(): MutableList<Conversation> {
         val out = mutableListOf<Conversation>()
@@ -79,27 +175,41 @@ class Store(context: Context) {
                 if (ma != null) {
                     for (j in 0 until ma.length()) {
                         val m = ma.getJSONObject(j)
-                        msgs.add(Msg(m.optString("role", "user"), m.optString("content", "")))
+                        msgs.add(Msg(
+                            id = m.optString("id", "m" + i + "_" + j),
+                            role = m.optString("role", "user"),
+                            content = m.optString("content", ""),
+                            providerId = m.optString("provider", o.optString("provider", ""))
+                        ))
                     }
                 }
                 out.add(Conversation(
-                    o.optString("id", i.toString()),
-                    o.optString("title", "Chat baru"),
-                    o.optString("provider", "deepseek"),
-                    o.optString("model", ""),
-                    o.optLong("updatedAt", 0L),
-                    msgs
+                    id = o.optString("id", i.toString()),
+                    title = o.optString("title", "Chat baru"),
+                    providerId = o.optString("provider", "deepseek"),
+                    model = o.optString("model", ""),
+                    updatedAt = o.optLong("updatedAt", 0L),
+                    messages = msgs
                 ))
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) {
+            prefs.edit().putString("conversations_backup", raw).apply()
+            out.clear()
+        }
         return out
     }
 
     fun saveConversations(list: List<Conversation>) {
         val arr = JSONArray()
-        for (c in list) {
+        for (c in list.take(MAX_CONVERSATIONS)) {
             val ma = JSONArray()
-            for (m in c.messages) ma.put(JSONObject().put("role", m.role).put("content", m.content))
+            for (m in c.messages) {
+                ma.put(JSONObject()
+                    .put("id", m.id)
+                    .put("role", m.role)
+                    .put("content", m.content)
+                    .put("provider", m.providerId))
+            }
             arr.put(JSONObject()
                 .put("id", c.id)
                 .put("title", c.title)
@@ -111,5 +221,12 @@ class Store(context: Context) {
         prefs.edit().putString("conversations", arr.toString()).apply()
     }
 
-    fun wipeAll() { prefs.edit().clear().apply() }
+    fun wipeAll() {
+        prefs.edit().clear().apply()
+        Providers.list.forEach { p -> prefs.edit().remove("key_" + p.id).apply() }
+    }
+
+    companion object {
+        const val MAX_CONVERSATIONS = 80
+    }
 }
