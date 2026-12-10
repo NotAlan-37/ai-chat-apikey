@@ -221,7 +221,7 @@ private fun Composer(state: ChatState, onOpenSettings: () -> Unit) {
                     }
                     BasicTextField(
                         value = state.draft,
-                        onValueChange = { state.setDraft(it) },
+                        onValueChange = { state.onDraft(it) },
                         textStyle = TextStyle(
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 16.sp, lineHeight = 23.sp

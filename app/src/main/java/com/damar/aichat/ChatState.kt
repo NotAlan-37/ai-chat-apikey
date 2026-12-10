@@ -81,7 +81,7 @@ class ChatState(val store: Store) : ViewModel() {
     fun dismissKeyDialog() { showKeyDialog = false }
 
     // ---------- draft composer ----------
-    fun setDraft(v: String) { draft = v }
+    fun onDraft(v: String) { draft = v }
 
     // ---------- penyimpanan tertunda ----------
     private fun scheduleSave(tag: String, action: () -> Unit) {
