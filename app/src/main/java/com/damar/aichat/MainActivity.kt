@@ -169,7 +169,7 @@ class ChatState(val store: Store) {
     fun setTemp(v: Float) { temperature = v; store.temperature = v }
     fun setSys(v: String) { systemPrompt = v; store.systemPrompt = v }
     fun setUserName(v: String) { userNameTxt = v; store.userName = v }
-    fun setStreaming(v: Boolean) { streamingOn = v; store.streamingEnabled = v }
+    fun applyStreaming(v: Boolean) { streamingOn = v; store.streamingEnabled = v }
 
     fun testConnection() {
         if (testing) return
@@ -1052,7 +1052,7 @@ fun SettingsScreen(state: ChatState) {
                         }
                         Switch(
                             checked = state.streamingOn,
-                            onCheckedChange = { state.setStreaming(it) },
+                            onCheckedChange = { state.applyStreaming(it) },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AiAccent)
                         )
                     }
