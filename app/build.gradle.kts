@@ -24,6 +24,8 @@ android {
             storePassword = "ai-chat-2026"
             keyAlias = "aichat"
             keyPassword = "ai-chat-2026"
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
