@@ -700,45 +700,48 @@ fun MessageItem(msg: Msg, providerName: String, isStreamingLast: Boolean, showRe
     }
 }
 
+private data class MdSeg(val isCode: Boolean, val text: String, val lang: String)
+
 @Composable
 fun MiniMarkdown(text: String) {
     val fence = "`".repeat(3)
-    val lines = text.split("\n")
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        var textBuf = mutableListOf<String>()
-        var inCode = false
-        var codeLang = ""
-        var codeBuf = mutableListOf<String>()
-        fun flushText() {
-            if (textBuf.isNotEmpty()) {
-                TextBlock(textBuf.joinToString("\n"))
-                textBuf = mutableListOf()
-            }
-        }
-        fun flushCode() {
-            CodeBlock(codeBuf.joinToString("\n"), codeLang)
-            codeBuf = mutableListOf()
-            codeLang = ""
-        }
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.startsWith(fence)) {
-                if (inCode) {
-                    flushCode()
-                    inCode = false
-                } else {
-                    flushText()
-                    val rest = trimmed.substring(fence.length).trim()
-                    codeLang = rest.split(" ").firstOrNull() ?: ""
-                    inCode = true
-                }
-            } else if (inCode) {
-                codeBuf.add(line)
+    val segs = mutableListOf<MdSeg>()
+    var textBuf = mutableListOf<String>()
+    var inCode = false
+    var codeLang = ""
+    var codeBuf = mutableListOf<String>()
+    for (line in text.split("\n")) {
+        val trimmed = line.trim()
+        if (trimmed.startsWith(fence)) {
+            if (inCode) {
+                segs.add(MdSeg(true, codeBuf.joinToString("\n"), codeLang))
+                codeBuf = mutableListOf()
+                codeLang = ""
+                inCode = false
             } else {
-                textBuf.add(line)
+                if (textBuf.isNotEmpty()) {
+                    segs.add(MdSeg(false, textBuf.joinToString("\n"), ""))
+                    textBuf = mutableListOf()
+                }
+                val rest = trimmed.substring(fence.length).trim()
+                codeLang = rest.split(" ").firstOrNull() ?: ""
+                inCode = true
             }
+        } else if (inCode) {
+            codeBuf.add(line)
+        } else {
+            textBuf.add(line)
         }
-        if (inCode) flushCode() else flushText()
+    }
+    if (inCode) {
+        segs.add(MdSeg(true, codeBuf.joinToString("\n"), codeLang))
+    } else if (textBuf.isNotEmpty()) {
+        segs.add(MdSeg(false, textBuf.joinToString("\n"), ""))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (seg in segs) {
+            if (seg.isCode) CodeBlock(seg.text, seg.lang) else TextBlock(seg.text)
+        }
     }
 }
 
@@ -1109,55 +1112,3 @@ fun HistoryScreen(state: ChatState) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Chat baru", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (state.conversations.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(Modifier.size(72.dp).background(AiSurface2, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Menu, contentDescription = null, tint = AiMuted, modifier = Modifier.size(30.dp))
-                }
-                Spacer(Modifier.height(20.dp))
-                Text("Belum ada percakapan", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AiInk)
-                Spacer(Modifier.height(8.dp))
-                Text("Chat yang kamu mulai akan muncul di sini.", fontSize = 14.sp, color = AiMuted)
-            }
-        } else {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                items(state.conversations) { conv ->
-                    val provName = Providers.byId(conv.providerId).name
-                    val dateStr = remember(conv.updatedAt) {
-                        try { dateFmt.format(Date(conv.updatedAt)) } catch (e: Exception) { "" }
-                    }
-                    Surface(
-                        color = AiSurface, shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, AiHair, RoundedCornerShape(24.dp))
-                            .clickable { state.openConversation(conv) }
-                            .then(Modifier.animateItem())
-                    ) {
-                        Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 15.dp, bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(conv.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(5.dp))
-                                Text(
-                                    provName + " · " + conv.model + " · " + dateStr,
-                                    fontSize = 13.sp, color = AiMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(onClick = { state.deleteConversation(conv) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Hapus percakapan", tint = AiMuted, modifier = Modifier.size(21.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
