@@ -1,1 +1,507 @@
-package com.damar.aichat\n\nimport android.os.Bundle\nimport android.widget.Toast\nimport androidx.activity.ComponentActivity\nimport androidx.activity.compose.BackHandler\nimport androidx.activity.compose.setContent\nimport androidx.compose.foundation.horizontalScroll\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.items\nimport androidx.compose.foundation.lazy.rememberLazyListState\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.foundation.text.selection.SelectionContainer\nimport androidx.compose.foundation.verticalScroll\nimport androidx.compose.material.icons.Icons\nimport androidx.compose.material.icons.filled.Add\nimport androidx.compose.material.icons.filled.ArrowBack\nimport androidx.compose.material.icons.filled.Delete\nimport androidx.compose.material.icons.filled.Menu\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.platform.LocalClipboardManager\nimport androidx.compose.ui.platform.LocalContext\nimport androidx.compose.ui.text.AnnotatedString\nimport androidx.compose.ui.text.font.FontFamily\nimport androidx.compose.ui.text.font.FontWeight\nimport androidx.compose.ui.text.input.PasswordVisualTransformation\nimport androidx.compose.ui.text.input.VisualTransformation\nimport androidx.compose.ui.unit.dp\nimport androidx.compose.ui.unit.sp\nimport java.text.SimpleDateFormat\nimport java.util.Date\nimport java.util.Locale\nimport java.util.UUID\n\nclass MainActivity : ComponentActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        setContent {\n            MaterialTheme(\n                colorScheme = lightColorScheme(\n                    primary = Color(0xFF4D6BFE),\n                    background = Color(0xFFF7F7F5),\n                    surface = Color.White,\n                    surfaceVariant = Color(0xFFEDEDEB),\n                    onSurface = Color(0xFF17181C)\n                )\n            ) { AiChatApp() }\n        }\n    }\n}\n\n@Composable\nfun SectionTitle(text: String) {\n    Text(text, Modifier.padding(top = 30.dp, bottom = 10.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)\n}\n\n@Composable\nfun CodeAwareText(text: String, onCopy: (String) -> Unit) {\n    val parts = text.split("```")\n    parts.forEachIndexed { idx, part ->\n        if (idx % 2 == 1) {\n            val trimmed = part.trim()\n            val nl = trimmed.indexOf("\n")\n            var lang = "code"\n            var body = trimmed\n            if (nl > 0) {\n                val first = trimmed.substring(0, nl).trim()\n                if (first.length <= 24 && !first.contains(" ")) {\n                    lang = first\n                    body = trimmed.substring(nl + 1).trim()\n                }\n            }\n            Surface(color = Color(0xFF17181C), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {\n                Column {\n                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {\n                        Text(lang, color = Color(0xFF9BA1AB), fontSize = 13.sp)\n                        Spacer(Modifier.weight(1f))\n                        TextButton(onClick = { onCopy(body) }) { Text("Salin kode", color = Color.White) }\n                    }\n                    SelectionContainer {\n                        Text(body, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 14.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(14.dp))\n                    }\n                }\n            }\n        } else if (part.isNotBlank()) {\n            SelectionContainer {\n                Text(part.trim(), fontSize = 16.5.sp, lineHeight = 24.sp)\n            }\n        }\n    }\n}\n\n@Composable\nfun MessageBubble(msg: Msg, assistantName: String, onCopy: (String) -> Unit) {\n    when (msg.role) {\n        "user" -> Row(Modifier.fillMaxWidth(), Arrangement.End) {\n            Surface(color = Color(0xFFEDEDEB), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(0.86f)) {\n                Text(msg.content, Modifier.padding(16.dp), fontSize = 16.5.sp, lineHeight = 23.sp)\n            }\n        }\n        "error" -> Surface(color = Color(0xFFFDECEA), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {\n            Text(msg.content, Modifier.padding(14.dp), color = Color(0xFF9B2C2C), fontSize = 15.sp, lineHeight = 21.sp)\n        }\n        else -> Column(Modifier.fillMaxWidth()) {\n            Text(assistantName, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF8A8F98))\n            Spacer(Modifier.height(4.dp))\n            if (msg.content.isBlank()) {\n                Text("Menulis…", fontSize = 16.sp, color = Color(0xFF8A8F98))\n            } else {\n                CodeAwareText(msg.content, onCopy)\n                Row {\n                    TextButton(onClick = { onCopy(msg.content) }) { Text("Salin") }\n                }\n            }\n        }\n    }\n}\n\nfun appVersionLabel(ctx: android.content.Context): String {\n    return try {\n        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)\n        "AI Chat " + (pi.versionName ?: "") + " (" + pi.versionCode + ")"\n    } catch (e: Exception) { "AI Chat" }\n}\n\n@Composable\nfun AiChatApp() {\n    val ctx = LocalContext.current\n    val store = remember { Store(ctx) }\n    val clipboard = LocalClipboardManager.current\n    var screen by remember { mutableStateOf("chat") }\n    var activeProvider by remember { mutableStateOf(store.activeProvider) }\n    var apiKeys by remember { mutableStateOf(Providers.list.associate { it.id to store.getKey(it.id) }) }\n    var baseUrls by remember { mutableStateOf(Providers.list.associate { it.id to store.getBase(it.id, it.defaultBase) }) }\n    var models by remember { mutableStateOf(Providers.list.associate { it.id to store.getModel(it.id, it.models.first()) }) }\n    var temperature by remember { mutableStateOf(store.temperature) }\n    var systemPrompt by remember { mutableStateOf(store.systemPrompt) }\n    var userName by remember { mutableStateOf(store.userName) }\n    var streamingOn by remember { mutableStateOf(store.streamingEnabled) }\n    val conversations = remember { mutableStateListOf<Conversation>().apply { addAll(store.loadConversations()) } }\n    var currentId by remember { mutableStateOf("") }\n    var messages by remember { mutableStateOf<List<Msg>>(emptyList()) }\n    var input by remember { mutableStateOf("") }\n    var sending by remember { mutableStateOf(false) }\n    var handleRef by remember { mutableStateOf<ApiHandle?>(null) }\n    var showModelPicker by remember { mutableStateOf(false) }\n    var showKeyNeeded by remember { mutableStateOf(false) }\n    var showWipe by remember { mutableStateOf(false) }\n    var testResult by remember { mutableStateOf("") }\n    val listState = rememberLazyListState()\n    val dateFmt = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale("id", "ID")) }\n    val def = Providers.byId(activeProvider)\n    val curModel = models[activeProvider] ?: def.models.first()\n    val suggestions = listOf(\n        "Jelaskan konsep ini dengan sederhana",\n        "Tulis contoh kode JavaScript untuk menghitung jumlah kata dalam teks.",\n        "Buatkan draf email yang sopan untuk meminta perpanjangan tenggat.",\n        "Berikan 5 ide konten media sosial untuk kedai kopi kecil"\n    );\n\n    fun toast(msg: String) { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }\n    fun onCopyText(t: String) { clipboard.setText(AnnotatedString(t)); toast("Disalin") }\n\n    fun persist() {\n        val cid = currentId.ifEmpty { val n = UUID.randomUUID().toString(); currentId = n; n }\n        val clean = messages.filter { it.role != "error" }\n        if (clean.isEmpty()) { store.saveConversations(conversations.toList()); return }\n        val title = clean.firstOrNull { it.role == "user" }?.content?.take(48) ?: "Chat baru"\n        val existing = conversations.firstOrNull { it.id == cid }\n        if (existing == null) {\n            conversations.add(0, Conversation(cid, title, activeProvider, curModel, System.currentTimeMillis(), clean.toMutableList()))\n        } else {\n            existing.title = title\n            existing.providerId = activeProvider\n            existing.model = curModel\n            existing.updatedAt = System.currentTimeMillis()\n            existing.messages.clear()\n            existing.messages.addAll(clean)\n        }\n        store.saveConversations(conversations.toList())\n    }\n\n    fun newChat() {\n        if (sending) { handleRef?.cancel(); sending = false; handleRef = null }\n        currentId = ""\n        messages = emptyList()\n        input = ""\n        screen = "chat"\n    }\n\n    fun send(raw: String) {\n        val text = raw.trim()\n        if (text.isEmpty() || sending) return\n        val key = apiKeys[activeProvider] ?: ""\n        if (def.requiresKey && key.isBlank()) { showKeyNeeded = true; return }\n        val history = messages.filter { it.role == "user" || it.role == "assistant" } + Msg("user", text)\n        messages = history + Msg("assistant", "")\n        input = ""\n        sending = true\n        val apiMsgs = mutableListOf<Pair<String, String>>()\n        if (systemPrompt.isNotBlank()) apiMsgs.add("system" to systemPrompt)\n        apiMsgs.addAll(history.map { it.role to it.content })\n        val base = baseUrls[activeProvider] ?: def.defaultBase\n        val handle = ApiHandle()\n        handleRef = handle\n        val sb = StringBuilder()\n        fun applyAssistant() {\n            val cur = messages\n            if (cur.isNotEmpty()) messages = cur.dropLast(1) + Msg("assistant", sb.toString())\n        }\n        ApiClient.streamChat(base, key, curModel, apiMsgs, temperature, handle,\n            onToken = { t -> synchronized(sb) { sb.append(t) }; if (streamingOn) applyAssistant() },\n            onDone = { applyAssistant(); sending = false; handleRef = null; persist() },\n            onError = { msg ->\n                sending = false\n                handleRef = null\n                val hasText = synchronized(sb) { sb.isNotEmpty() }\n                if (hasText) { applyAssistant(); messages = messages + Msg("error", msg) }\n                else if (messages.isNotEmpty()) messages = messages.dropLast(1) + Msg("error", msg)\n                persist()\n            })\n    }\n\n    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {\n        if (messages.isNotEmpty()) {\n            try { listState.scrollToItem(messages.size - 1) } catch (e: Exception) { }\n        }\n    }\n\n    BackHandler(enabled = screen != "chat") { screen = "chat" }\n\n    Surface(Modifier.fillMaxSize(), color = Color(0xFFF7F7F5)) {\n        when (screen) {\n            "settings" -> {\n                var showKey by remember(activeProvider) { mutableStateOf(false) }\n                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {\n                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {\n                        IconButton(onClick = { screen = "chat" }) { Icon(Icons.Filled.ArrowBack, "Kembali") }\n                        Text("Pengaturan", fontSize = 24.sp, fontWeight = FontWeight.Bold)\n                    }\n                    SectionTitle("Provider & API Key")\n                    Text(def.name + " · " + curModel, color = Color(0xFF8A8F98), fontSize = 15.sp)\n                    Spacer(Modifier.height(12.dp))\n                    Row(Modifier.horizontalScroll(rememberScrollState())) {\n                        Providers.list.forEach { p ->\n                            val sel = p.id == activeProvider\n                            Button(\n                                onClick = { activeProvider = p.id; store.activeProvider = p.id; testResult = "" },\n                                modifier = Modifier.padding(end = 8.dp),\n                                colors = ButtonDefaults.buttonColors(containerColor = if (sel) Color(0xFF4D6BFE) else Color(0xFFEDEDEB), contentColor = if (sel) Color.White else Color(0xFF17181C))\n                            ) { Text(p.name) }\n                        }\n                    }\n                    Spacer(Modifier.height(16.dp))\n                    OutlinedTextField(\n                        value = apiKeys[activeProvider] ?: "",\n                        onValueChange = { v -> val m = apiKeys.toMutableMap(); m[activeProvider] = v; apiKeys = m; store.setKey(activeProvider, v) },\n                        label = { Text("API key " + def.name) },\n                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),\n                        modifier = Modifier.fillMaxWidth(),\n                        shape = RoundedCornerShape(18.dp),\n                        singleLine = true\n                    )\n                    Row(verticalAlignment = Alignment.CenterVertically) {\n                        Checkbox(checked = showKey, onCheckedChange = { showKey = it })\n                        Text("Lihat key", fontSize = 15.sp)\n                    }\n                    OutlinedTextField(\n                        value = baseUrls[activeProvider] ?: def.defaultBase,\n                        onValueChange = { v -> val m = baseUrls.toMutableMap(); m[activeProvider] = v; baseUrls = m; store.setBase(activeProvider, v) },\n                        label = { Text("Base URL") },\n                        modifier = Modifier.fillMaxWidth(),\n                        shape = RoundedCornerShape(18.dp),\n                        singleLine = true\n                    )\n                    Spacer(Modifier.height(14.dp))\n                    OutlinedTextField(\n                        value = curModel,\n                        onValueChange = { v -> val m = models.toMutableMap(); m[activeProvider] = v; models = m; store.setModel(activeProvider, v) },\n                        label = { Text("Model") },\n                        modifier = Modifier.fillMaxWidth(),\n                        shape = RoundedCornerShape(18.dp),\n                        singleLine = true\n                    )\n                    Spacer(Modifier.height(10.dp))\n                    Row(Modifier.horizontalScroll(rememberScrollState())) {\n                        def.models.forEach { mname ->\n                            val sel = mname == curModel\n                            Button(\n                                onClick = { val m = models.toMutableMap(); m[activeProvider] = mname; models = m; store.setModel(activeProvider, mname) },\n                                modifier = Modifier.padding(end = 8.dp),\n                                colors = ButtonDefaults.buttonColors(containerColor = if (sel) Color(0xFF17181C) else Color(0xFFEDEDEB), contentColor = if (sel) Color.White else Color(0xFF17181C))\n                            ) { Text(mname) }\n                        }\n                    }\n                    Spacer(Modifier.height(16.dp))\n                    Button(\n                        onClick = {\n                            testResult = "Menguji koneksi…"\n                            ApiClient.testConnection(baseUrls[activeProvider] ?: def.defaultBase, apiKeys[activeProvider] ?: "") { testResult = it }\n                        },\n                        modifier = Modifier.fillMaxWidth()\n                    ) { Text("Tes koneksi") }\n                    if (testResult.isNotEmpty()) Text(testResult, Modifier.padding(top = 8.dp), fontSize = 15.sp, color = Color(0xFF555B63))\n                    SectionTitle("Chat")\n                    Text("Temperature · " + String.format("%.1f", temperature), fontSize = 16.sp)\n                    Slider(value = temperature, onValueChange = { temperature = it; store.temperature = it }, valueRange = 0f..2f, modifier = Modifier.fillMaxWidth())\n                    Spacer(Modifier.height(8.dp))\n                    OutlinedTextField(\n                        value = systemPrompt,\n                        onValueChange = { systemPrompt = it; store.systemPrompt = it },\n                        label = { Text("System prompt") },\n                        modifier = Modifier.fillMaxWidth().height(120.dp),\n                        shape = RoundedCornerShape(18.dp)\n                    )\n                    Spacer(Modifier.height(14.dp))\n                    OutlinedTextField(\n                        value = userName,\n                        onValueChange = { userName = it; store.userName = it },\n                        label = { Text("Nama kamu") },\n                        modifier = Modifier.fillMaxWidth(),\n                        shape = RoundedCornerShape(18.dp),\n                        singleLine = true\n                    )\n                    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {\n                        Text("Streaming jawaban", Modifier.weight(1f), fontSize = 16.sp)\n                        Switch(checked = streamingOn, onCheckedChange = { streamingOn = it; store.streamingEnabled = it })\n                    }\n                    SectionTitle("Data")\n                    Button(\n                        onClick = { showWipe = true },\n                        modifier = Modifier.fillMaxWidth(),\n                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFDECEA), contentColor = Color(0xFF9B2C2C))\n                    ) { Text("Hapus semua data lokal") }\n                    Text(\n                        appVersionLabel(ctx),\n                        Modifier.fillMaxWidth().padding(top = 34.dp, bottom = 40.dp),\n                        fontSize = 14.sp,\n                        color = Color(0xFF8A8F98)\n                    )\n                }\n            }\n            "history" -> {\n                Column(Modifier.fillMaxSize()) {\n                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {\n                        IconButton(onClick = { screen = "chat" }) { Icon(Icons.Filled.ArrowBack, "Kembali") }\n                        Text("Riwayat", fontSize = 24.sp, fontWeight = FontWeight.Bold)\n                        Spacer(Modifier.weight(1f))\n                        Button(onClick = { newChat() }) { Text("Chat baru") }\n                    }\n                    if (conversations.isEmpty()) {\n                        Text("Belum ada riwayat chat.", Modifier.padding(20.dp), color = Color(0xFF8A8F98), fontSize = 16.sp)\n                    } else {\n                        LazyColumn(Modifier.fillMaxSize()) {\n                            items(conversations, key = { it.id }) { c ->\n                                Row(\n                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),\n                                    verticalAlignment = Alignment.CenterVertically\n                                ) {\n                                    Column(\n                                        Modifier.weight(1f).padding(10.dp)\n                                    ) {\n                                        Text(c.title, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)\n                                        Spacer(Modifier.height(3.dp))\n                                        Text(Providers.byId(c.providerId).name + " · " + c.model + " · " + dateFmt.format(Date(c.updatedAt)), fontSize = 13.sp, color = Color(0xFF8A8F98), maxLines = 1)\n                                    }\n                                    TextButton(onClick = {\n                                        currentId = c.id\n                                        messages = c.messages.toList()\n                                        activeProvider = c.providerId\n                                        store.activeProvider = c.providerId\n                                        screen = "chat"\n                                    }) { Text("Buka") }\n                                    IconButton(onClick = {\n                                        conversations.remove(c)\n                                        store.saveConversations(conversations.toList())\n                                        if (currentId == c.id) newChat()\n                                    }) { Icon(Icons.Filled.Delete, "Hapus riwayat") }\n                                }\n                            }\n                        }\n                    }\n                }\n            }\n            else -> {\n                Column(Modifier.fillMaxSize()) {\n                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {\n                        IconButton(onClick = { screen = "history" }) { Icon(Icons.Filled.Menu, "Riwayat") }\n                        TextButton(onClick = { showModelPicker = true }) {\n                            Text(curModel, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF17181C), maxLines = 1)\n                        }\n                        Spacer(Modifier.weight(1f))\n                        IconButton(onClick = { newChat() }) { Icon(Icons.Filled.Add, "Chat baru") }\n                        TextButton(onClick = { screen = "settings" }) { Text("Pengaturan") }\n                    }\n                    Box(Modifier.weight(1f).fillMaxWidth()) {\n                        if (messages.isEmpty()) {\n                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp)) {\n                                Text("Halo, " + userName.ifBlank { "kamu" } + ".", fontSize = 34.sp, fontWeight = FontWeight.Bold)\n                                Spacer(Modifier.height(10.dp))\n                                Text("Tanya apa saja, dengan API key milikmu.", fontSize = 17.sp, color = Color(0xFF8A8F98))\n                                Spacer(Modifier.height(28.dp))\n                                Text("Mulai dengan", fontSize = 15.sp, color = Color(0xFF8A8F98))\n                                Spacer(Modifier.height(10.dp))\n                                suggestions.forEach { s ->\n                                    Surface(\n                                        color = Color.White,\n                                        shape = RoundedCornerShape(22.dp),\n                                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)\n                                    ) {\n                                        TextButton(onClick = { send(s) }, modifier = Modifier.fillMaxWidth()) {\n                                            Text(s, Modifier.fillMaxWidth(), fontSize = 16.sp, color = Color(0xFF17181C))\n                                        }\n                                    }\n                                }\n                            }\n                        } else {\n                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {\n                                items(messages) { m -> MessageBubble(m, def.name) { onCopyText(it) } }\n                            }\n                        }\n                    }\n                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {\n                        OutlinedTextField(\n                            value = input,\n                            onValueChange = { input = it },\n                            placeholder = { Text("Tanya apa saja…") },\n                            modifier = Modifier.weight(1f),\n                            shape = RoundedCornerShape(28.dp),\n                            maxLines = 5\n                        )\n                        Spacer(Modifier.width(8.dp))\n                        if (sending) {\n                            Button(onClick = { handleRef?.cancel(); sending = false; handleRef = null; persist() }) { Text("Stop") }\n                        } else {\n                            Button(onClick = { send(input) }, enabled = input.isNotBlank()) { Text("Kirim") }\n                        }\n                    }\n                    Text(def.name + " · " + curModel, Modifier.fillMaxWidth().padding(bottom = 12.dp), fontSize = 13.sp, color = Color(0xFF8A8F98), textAlign = androidx.compose.ui.text.style.TextAlign.Center)\n                }\n            }\n        }\n        if (showModelPicker) {\n            AlertDialog(\n                onDismissRequest = { showModelPicker = false },\n                title = { Text("Pilih model") },\n                text = {\n                    Column(Modifier.verticalScroll(rememberScrollState())) {\n                        Providers.list.forEach { p ->\n                            Text(p.name, Modifier.padding(top = 14.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = Color(0xFF4D6BFE))\n                            p.models.forEach { mname ->\n                                TextButton(\n                                    onClick = {\n                                        activeProvider = p.id\n                                        store.activeProvider = p.id\n                                        val mm = models.toMutableMap(); mm[p.id] = mname; models = mm\n                                        store.setModel(p.id, mname)\n                                        showModelPicker = false\n                                    },\n                                    modifier = Modifier.fillMaxWidth()\n                                ) { Text(mname, Modifier.fillMaxWidth()) }\n                            }\n                        }\n                    }\n                },\n                confirmButton = { TextButton(onClick = { showModelPicker = false }) { Text("Tutup") } }\n            )\n        }\n        if (showKeyNeeded) {\n            AlertDialog(\n                onDismissRequest = { showKeyNeeded = false },\n                title = { Text("API key belum diatur") },\n                text = { Text("Chat ini memakai API key milikmu sendiri. Atur key " + def.name + " dulu di Pengaturan.") },\n                confirmButton = { TextButton(onClick = { showKeyNeeded = false; screen = "settings" }) { Text("Buka Pengaturan") } },\n                dismissButton = { TextButton(onClick = { showKeyNeeded = false }) { Text("Nanti") } }\n            )\n        }\n        if (showWipe) {\n            AlertDialog(\n                onDismissRequest = { showWipe = false },\n                title = { Text("Hapus semua data?") },\n                text = { Text("Semua API key, pengaturan, dan riwayat chat di perangkat ini akan dihapus.") },\n                confirmButton = {\n                    TextButton(onClick = {\n                        store.wipeAll()\n                        conversations.clear()\n                        apiKeys = Providers.list.associate { it.id to "" }\n                        baseUrls = Providers.list.associate { it.id to it.defaultBase }\n                        models = Providers.list.associate { it.id to it.models.first() }\n                        activeProvider = "deepseek"\n                        messages = emptyList()\n                        currentId = ""\n                        showWipe = false\n                        toast("Data lokal dihapus")\n                    }) { Text("Hapus") }\n                },\n                dismissButton = { TextButton(onClick = { showWipe = false }) { Text("Batal") } }\n            )\n        }\n    }\n}\n
+package com.damar.aichat
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF4D6BFE),
+                    background = Color(0xFFF7F7F5),
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFEDEDEB),
+                    onSurface = Color(0xFF17181C)
+                )
+            ) { AiChatApp() }
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, Modifier.padding(top = 30.dp, bottom = 10.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+fun CodeAwareText(text: String, onCopy: (String) -> Unit) {
+    val parts = text.split("```")
+    parts.forEachIndexed { idx, part ->
+        if (idx % 2 == 1) {
+            val trimmed = part.trim()
+            val nl = trimmed.indexOf(10.toChar())
+            var lang = "code"
+            var body = trimmed
+            if (nl > 0) {
+                val first = trimmed.substring(0, nl).trim()
+                if (first.length <= 24 && !first.contains(" ")) {
+                    lang = first
+                    body = trimmed.substring(nl + 1).trim()
+                }
+            }
+            Surface(color = Color(0xFF17181C), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(lang, color = Color(0xFF9BA1AB), fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { onCopy(body) }) { Text("Salin kode", color = Color.White) }
+                    }
+                    SelectionContainer {
+                        Text(body, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 14.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(14.dp))
+                    }
+                }
+            }
+        } else if (part.isNotBlank()) {
+            SelectionContainer {
+                Text(part.trim(), fontSize = 16.5.sp, lineHeight = 24.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun MessageBubble(msg: Msg, assistantName: String, onCopy: (String) -> Unit) {
+    when (msg.role) {
+        "user" -> Row(Modifier.fillMaxWidth(), Arrangement.End) {
+            Surface(color = Color(0xFFEDEDEB), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(0.86f)) {
+                Text(msg.content, Modifier.padding(16.dp), fontSize = 16.5.sp, lineHeight = 23.sp)
+            }
+        }
+        "error" -> Surface(color = Color(0xFFFDECEA), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Text(msg.content, Modifier.padding(14.dp), color = Color(0xFF9B2C2C), fontSize = 15.sp, lineHeight = 21.sp)
+        }
+        else -> Column(Modifier.fillMaxWidth()) {
+            Text(assistantName, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF8A8F98))
+            Spacer(Modifier.height(4.dp))
+            if (msg.content.isBlank()) {
+                Text("Menulis…", fontSize = 16.sp, color = Color(0xFF8A8F98))
+            } else {
+                CodeAwareText(msg.content, onCopy)
+                Row {
+                    TextButton(onClick = { onCopy(msg.content) }) { Text("Salin") }
+                }
+            }
+        }
+    }
+}
+
+fun appVersionLabel(ctx: android.content.Context): String {
+    return try {
+        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        "AI Chat " + (pi.versionName ?: "") + " (" + pi.versionCode + ")"
+    } catch (e: Exception) { "AI Chat" }
+}
+
+@Composable
+fun AiChatApp() {
+    val ctx = LocalContext.current
+    val store = remember { Store(ctx) }
+    val clipboard = LocalClipboardManager.current
+    var screen by remember { mutableStateOf("chat") }
+    var activeProvider by remember { mutableStateOf(store.activeProvider) }
+    var apiKeys by remember { mutableStateOf(Providers.list.associate { it.id to store.getKey(it.id) }) }
+    var baseUrls by remember { mutableStateOf(Providers.list.associate { it.id to store.getBase(it.id, it.defaultBase) }) }
+    var models by remember { mutableStateOf(Providers.list.associate { it.id to store.getModel(it.id, it.models.first()) }) }
+    var temperature by remember { mutableStateOf(store.temperature) }
+    var systemPrompt by remember { mutableStateOf(store.systemPrompt) }
+    var userName by remember { mutableStateOf(store.userName) }
+    var streamingOn by remember { mutableStateOf(store.streamingEnabled) }
+    val conversations = remember { mutableStateListOf<Conversation>().apply { addAll(store.loadConversations()) } }
+    var currentId by remember { mutableStateOf("") }
+    var messages by remember { mutableStateOf<List<Msg>>(emptyList()) }
+    var input by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var handleRef by remember { mutableStateOf<ApiHandle?>(null) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var showKeyNeeded by remember { mutableStateOf(false) }
+    var showWipe by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val dateFmt = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale("id", "ID")) }
+    val def = Providers.byId(activeProvider)
+    val curModel = models[activeProvider] ?: def.models.first()
+    val suggestions = listOf(
+        "Jelaskan konsep ini dengan sederhana",
+        "Tulis contoh kode JavaScript untuk menghitung jumlah kata dalam teks.",
+        "Buatkan draf email yang sopan untuk meminta perpanjangan tenggat.",
+        "Berikan 5 ide konten media sosial untuk kedai kopi kecil"
+    );
+
+    fun toast(msg: String) { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+    fun onCopyText(t: String) { clipboard.setText(AnnotatedString(t)); toast("Disalin") }
+
+    fun persist() {
+        val cid = currentId.ifEmpty { val n = UUID.randomUUID().toString(); currentId = n; n }
+        val clean = messages.filter { it.role != "error" }
+        if (clean.isEmpty()) { store.saveConversations(conversations.toList()); return }
+        val title = clean.firstOrNull { it.role == "user" }?.content?.take(48) ?: "Chat baru"
+        val existing = conversations.firstOrNull { it.id == cid }
+        if (existing == null) {
+            conversations.add(0, Conversation(cid, title, activeProvider, curModel, System.currentTimeMillis(), clean.toMutableList()))
+        } else {
+            existing.title = title
+            existing.providerId = activeProvider
+            existing.model = curModel
+            existing.updatedAt = System.currentTimeMillis()
+            existing.messages.clear()
+            existing.messages.addAll(clean)
+        }
+        store.saveConversations(conversations.toList())
+    }
+
+    fun newChat() {
+        if (sending) { handleRef?.cancel(); sending = false; handleRef = null }
+        currentId = ""
+        messages = emptyList()
+        input = ""
+        screen = "chat"
+    }
+
+    fun send(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty() || sending) return
+        val key = apiKeys[activeProvider] ?: ""
+        if (def.requiresKey && key.isBlank()) { showKeyNeeded = true; return }
+        val history = messages.filter { it.role == "user" || it.role == "assistant" } + Msg("user", text)
+        messages = history + Msg("assistant", "")
+        input = ""
+        sending = true
+        val apiMsgs = mutableListOf<Pair<String, String>>()
+        if (systemPrompt.isNotBlank()) apiMsgs.add("system" to systemPrompt)
+        apiMsgs.addAll(history.map { it.role to it.content })
+        val base = baseUrls[activeProvider] ?: def.defaultBase
+        val handle = ApiHandle()
+        handleRef = handle
+        val sb = StringBuilder()
+        fun applyAssistant() {
+            val cur = messages
+            if (cur.isNotEmpty()) messages = cur.dropLast(1) + Msg("assistant", sb.toString())
+        }
+        ApiClient.streamChat(base, key, curModel, apiMsgs, temperature, handle,
+            onToken = { t -> synchronized(sb) { sb.append(t) }; if (streamingOn) applyAssistant() },
+            onDone = { applyAssistant(); sending = false; handleRef = null; persist() },
+            onError = { msg ->
+                sending = false
+                handleRef = null
+                val hasText = synchronized(sb) { sb.isNotEmpty() }
+                if (hasText) { applyAssistant(); messages = messages + Msg("error", msg) }
+                else if (messages.isNotEmpty()) messages = messages.dropLast(1) + Msg("error", msg)
+                persist()
+            })
+    }
+
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
+        if (messages.isNotEmpty()) {
+            try { listState.scrollToItem(messages.size - 1) } catch (e: Exception) { }
+        }
+    }
+
+    BackHandler(enabled = screen != "chat") { screen = "chat" }
+
+    Surface(Modifier.fillMaxSize(), color = Color(0xFFF7F7F5)) {
+        when (screen) {
+            "settings" -> {
+                var showKey by remember(activeProvider) { mutableStateOf(false) }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { screen = "chat" }) { Icon(Icons.Filled.ArrowBack, "Kembali") }
+                        Text("Pengaturan", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    }
+                    SectionTitle("Provider & API Key")
+                    Text(def.name + " · " + curModel, color = Color(0xFF8A8F98), fontSize = 15.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        Providers.list.forEach { p ->
+                            val sel = p.id == activeProvider
+                            Button(
+                                onClick = { activeProvider = p.id; store.activeProvider = p.id; testResult = "" },
+                                modifier = Modifier.padding(end = 8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (sel) Color(0xFF4D6BFE) else Color(0xFFEDEDEB), contentColor = if (sel) Color.White else Color(0xFF17181C))
+                            ) { Text(p.name) }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = apiKeys[activeProvider] ?: "",
+                        onValueChange = { v -> val m = apiKeys.toMutableMap(); m[activeProvider] = v; apiKeys = m; store.setKey(activeProvider, v) },
+                        label = { Text("API key " + def.name) },
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        singleLine = true
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showKey, onCheckedChange = { showKey = it })
+                        Text("Lihat key", fontSize = 15.sp)
+                    }
+                    OutlinedTextField(
+                        value = baseUrls[activeProvider] ?: def.defaultBase,
+                        onValueChange = { v -> val m = baseUrls.toMutableMap(); m[activeProvider] = v; baseUrls = m; store.setBase(activeProvider, v) },
+                        label = { Text("Base URL") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = curModel,
+                        onValueChange = { v -> val m = models.toMutableMap(); m[activeProvider] = v; models = m; store.setModel(activeProvider, v) },
+                        label = { Text("Model") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        def.models.forEach { mname ->
+                            val sel = mname == curModel
+                            Button(
+                                onClick = { val m = models.toMutableMap(); m[activeProvider] = mname; models = m; store.setModel(activeProvider, mname) },
+                                modifier = Modifier.padding(end = 8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (sel) Color(0xFF17181C) else Color(0xFFEDEDEB), contentColor = if (sel) Color.White else Color(0xFF17181C))
+                            ) { Text(mname) }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            testResult = "Menguji koneksi…"
+                            ApiClient.testConnection(baseUrls[activeProvider] ?: def.defaultBase, apiKeys[activeProvider] ?: "") { testResult = it }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Tes koneksi") }
+                    if (testResult.isNotEmpty()) Text(testResult, Modifier.padding(top = 8.dp), fontSize = 15.sp, color = Color(0xFF555B63))
+                    SectionTitle("Chat")
+                    Text("Temperature · " + String.format("%.1f", temperature), fontSize = 16.sp)
+                    Slider(value = temperature, onValueChange = { temperature = it; store.temperature = it }, valueRange = 0f..2f, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = systemPrompt,
+                        onValueChange = { systemPrompt = it; store.systemPrompt = it },
+                        label = { Text("System prompt") },
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = userName,
+                        onValueChange = { userName = it; store.userName = it },
+                        label = { Text("Nama kamu") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        singleLine = true
+                    )
+                    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Streaming jawaban", Modifier.weight(1f), fontSize = 16.sp)
+                        Switch(checked = streamingOn, onCheckedChange = { streamingOn = it; store.streamingEnabled = it })
+                    }
+                    SectionTitle("Data")
+                    Button(
+                        onClick = { showWipe = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFDECEA), contentColor = Color(0xFF9B2C2C))
+                    ) { Text("Hapus semua data lokal") }
+                    Text(
+                        appVersionLabel(ctx),
+                        Modifier.fillMaxWidth().padding(top = 34.dp, bottom = 40.dp),
+                        fontSize = 14.sp,
+                        color = Color(0xFF8A8F98)
+                    )
+                }
+            }
+            "history" -> {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { screen = "chat" }) { Icon(Icons.Filled.ArrowBack, "Kembali") }
+                        Text("Riwayat", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Button(onClick = { newChat() }) { Text("Chat baru") }
+                    }
+                    if (conversations.isEmpty()) {
+                        Text("Belum ada riwayat chat.", Modifier.padding(20.dp), color = Color(0xFF8A8F98), fontSize = 16.sp)
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            items(conversations, key = { it.id }) { c ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        Modifier.weight(1f).padding(10.dp)
+                                    ) {
+                                        Text(c.title, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(Providers.byId(c.providerId).name + " · " + c.model + " · " + dateFmt.format(Date(c.updatedAt)), fontSize = 13.sp, color = Color(0xFF8A8F98), maxLines = 1)
+                                    }
+                                    TextButton(onClick = {
+                                        currentId = c.id
+                                        messages = c.messages.toList()
+                                        activeProvider = c.providerId
+                                        store.activeProvider = c.providerId
+                                        screen = "chat"
+                                    }) { Text("Buka") }
+                                    IconButton(onClick = {
+                                        conversations.remove(c)
+                                        store.saveConversations(conversations.toList())
+                                        if (currentId == c.id) newChat()
+                                    }) { Icon(Icons.Filled.Delete, "Hapus riwayat") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { screen = "history" }) { Icon(Icons.Filled.Menu, "Riwayat") }
+                        TextButton(onClick = { showModelPicker = true }) {
+                            Text(curModel, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF17181C), maxLines = 1)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { newChat() }) { Icon(Icons.Filled.Add, "Chat baru") }
+                        TextButton(onClick = { screen = "settings" }) { Text("Pengaturan") }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (messages.isEmpty()) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp)) {
+                                Text("Halo, " + userName.ifBlank { "kamu" } + ".", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(10.dp))
+                                Text("Tanya apa saja, dengan API key milikmu.", fontSize = 17.sp, color = Color(0xFF8A8F98))
+                                Spacer(Modifier.height(28.dp))
+                                Text("Mulai dengan", fontSize = 15.sp, color = Color(0xFF8A8F98))
+                                Spacer(Modifier.height(10.dp))
+                                suggestions.forEach { s ->
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(22.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                                    ) {
+                                        TextButton(onClick = { send(s) }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(s, Modifier.fillMaxWidth(), fontSize = 16.sp, color = Color(0xFF17181C))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                items(messages) { m -> MessageBubble(m, def.name) { onCopyText(it) } }
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            placeholder = { Text("Tanya apa saja…") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(28.dp),
+                            maxLines = 5
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        if (sending) {
+                            Button(onClick = { handleRef?.cancel(); sending = false; handleRef = null; persist() }) { Text("Stop") }
+                        } else {
+                            Button(onClick = { send(input) }, enabled = input.isNotBlank()) { Text("Kirim") }
+                        }
+                    }
+                    Text(def.name + " · " + curModel, Modifier.fillMaxWidth().padding(bottom = 12.dp), fontSize = 13.sp, color = Color(0xFF8A8F98), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+        if (showModelPicker) {
+            AlertDialog(
+                onDismissRequest = { showModelPicker = false },
+                title = { Text("Pilih model") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Providers.list.forEach { p ->
+                            Text(p.name, Modifier.padding(top = 14.dp, bottom = 4.dp), fontWeight = FontWeight.SemiBold, color = Color(0xFF4D6BFE))
+                            p.models.forEach { mname ->
+                                TextButton(
+                                    onClick = {
+                                        activeProvider = p.id
+                                        store.activeProvider = p.id
+                                        val mm = models.toMutableMap(); mm[p.id] = mname; models = mm
+                                        store.setModel(p.id, mname)
+                                        showModelPicker = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(mname, Modifier.fillMaxWidth()) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showModelPicker = false }) { Text("Tutup") } }
+            )
+        }
+        if (showKeyNeeded) {
+            AlertDialog(
+                onDismissRequest = { showKeyNeeded = false },
+                title = { Text("API key belum diatur") },
+                text = { Text("Chat ini memakai API key milikmu sendiri. Atur key " + def.name + " dulu di Pengaturan.") },
+                confirmButton = { TextButton(onClick = { showKeyNeeded = false; screen = "settings" }) { Text("Buka Pengaturan") } },
+                dismissButton = { TextButton(onClick = { showKeyNeeded = false }) { Text("Nanti") } }
+            )
+        }
+        if (showWipe) {
+            AlertDialog(
+                onDismissRequest = { showWipe = false },
+                title = { Text("Hapus semua data?") },
+                text = { Text("Semua API key, pengaturan, dan riwayat chat di perangkat ini akan dihapus.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        store.wipeAll()
+                        conversations.clear()
+                        apiKeys = Providers.list.associate { it.id to "" }
+                        baseUrls = Providers.list.associate { it.id to it.defaultBase }
+                        models = Providers.list.associate { it.id to it.models.first() }
+                        activeProvider = "deepseek"
+                        messages = emptyList()
+                        currentId = ""
+                        showWipe = false
+                        toast("Data lokal dihapus")
+                    }) { Text("Hapus") }
+                },
+                dismissButton = { TextButton(onClick = { showWipe = false }) { Text("Batal") } }
+            )
+        }
+    }
+}

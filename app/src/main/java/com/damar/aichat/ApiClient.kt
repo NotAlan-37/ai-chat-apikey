@@ -1,1 +1,121 @@
-package com.damar.aichat\n\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport java.io.BufferedReader\nimport java.io.InputStreamReader\nimport java.net.HttpURLConnection\nimport java.net.URL\n\nclass ApiHandle {\n    @Volatile var stopped: Boolean = false\n    @Volatile var conn: HttpURLConnection? = null\n    fun cancel() {\n        stopped = true\n        try { conn?.disconnect() } catch (e: Exception) { }\n    }\n}\n\nobject ApiClient {\n\n    fun friendlyError(code: Int, body: String): String {\n        val snippet = body.trim().take(220)\n        return when (code) {\n            401 -> "API key ditolak atau tidak valid (401). Periksa kembali key di Pengaturan."\n            403 -> "Akses ditolak (403). Mungkin key tidak punya izin untuk model ini."\n            404 -> "Model atau alamat provider tidak ditemukan (404). Periksa nama model dan Base URL di Pengaturan."\n            429 -> "Kuota atau rate limit tercapai (429). Tunggu sebentar lalu coba lagi."\n            else -> if (snippet.isNotEmpty()) "HTTP " + code + ": " + snippet else "HTTP " + code\n        }\n    }\n\n    fun streamChat(\n        baseUrl: String,\n        apiKey: String,\n        model: String,\n        messages: List<Pair<String, String>>,\n        temperature: Float,\n        handle: ApiHandle,\n        onToken: (String) -> Unit,\n        onDone: () -> Unit,\n        onError: (String) -> Unit\n    ) {\n        Thread {\n            try {\n                val url = URL(baseUrl.trim().trimEnd('/') + "/chat/completions")\n                val conn = url.openConnection() as HttpURLConnection\n                handle.conn = conn\n                conn.requestMethod = "POST"\n                conn.connectTimeout = 20000\n                conn.readTimeout = 120000\n                conn.setRequestProperty("Content-Type", "application/json")\n                conn.setRequestProperty("Accept", "text/event-stream")\n                if (apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + apiKey)\n                conn.doOutput = true\n                val arr = JSONArray()\n                for ((role, content) in messages) arr.put(JSONObject().put("role", role).put("content", content))\n                val body = JSONObject()\n                    .put("model", model)\n                    .put("stream", true)\n                    .put("temperature", temperature.toDouble())\n                    .put("messages", arr)\n                val out = conn.outputStream\n                out.write(body.toString().toByteArray(Charsets.UTF_8))\n                out.close()\n                val code = conn.responseCode\n                if (code !in 200..299) {\n                    val err = try { conn.errorStream?.bufferedReader()?.readText() ?: "" } catch (e: Exception) { "" }\n                    if (!handle.stopped) onError(friendlyError(code, err))\n                    return@Thread\n                }\n                val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))\n                while (true) {\n                    val line = reader.readLine() ?: break\n                    if (handle.stopped) break\n                    if (!line.startsWith("data:")) continue\n                    val data = line.substring(5).trim()\n                    if (data == "[DONE]") break\n                    if (data.isEmpty()) continue\n                    try {\n                        val obj = JSONObject(data)\n                        val choices = obj.optJSONArray("choices")\n                        if (choices != null && choices.length() > 0) {\n                            val delta = choices.getJSONObject(0).optJSONObject("delta")\n                            if (delta != null) {\n                                val c = delta.optString("content", "")\n                                if (c.isNotEmpty()) onToken(c)\n                            }\n                        }\n                    } catch (e: Exception) { }\n                }\n                if (!handle.stopped) onDone()\n            } catch (e: Exception) {\n                if (!handle.stopped) onError("Gagal terhubung ke provider: " + (e.message ?: "network error"))\n            }\n        }.start()\n    }\n\n    fun testConnection(baseUrl: String, apiKey: String, callback: (String) -> Unit) {\n        Thread {\n            val started = System.currentTimeMillis()\n            try {\n                val url = URL(baseUrl.trim().trimEnd('/') + "/models")\n                val conn = url.openConnection() as HttpURLConnection\n                conn.requestMethod = "GET"\n                conn.connectTimeout = 15000\n                conn.readTimeout = 15000\n                if (apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + apiKey)\n                val code = conn.responseCode\n                val ms = System.currentTimeMillis() - started\n                if (code in 200..299) {\n                    callback("Terhubung · " + ms + " ms")\n                } else {\n                    val err = try { conn.errorStream?.bufferedReader()?.readText() ?: "" } catch (e: Exception) { "" }\n                    callback(friendlyError(code, err))\n                }\n            } catch (e: Exception) {\n                callback("Gagal terhubung: " + (e.message ?: "network error"))\n            }\n        }.start()\n    }\n}\n
+package com.damar.aichat
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+
+class ApiHandle {
+    @Volatile var stopped: Boolean = false
+    @Volatile var conn: HttpURLConnection? = null
+    fun cancel() {
+        stopped = true
+        try { conn?.disconnect() } catch (e: Exception) { }
+    }
+}
+
+object ApiClient {
+
+    fun friendlyError(code: Int, body: String): String {
+        val snippet = body.trim().take(220)
+        return when (code) {
+            401 -> "API key ditolak atau tidak valid (401). Periksa kembali key di Pengaturan."
+            403 -> "Akses ditolak (403). Mungkin key tidak punya izin untuk model ini."
+            404 -> "Model atau alamat provider tidak ditemukan (404). Periksa nama model dan Base URL di Pengaturan."
+            429 -> "Kuota atau rate limit tercapai (429). Tunggu sebentar lalu coba lagi."
+            else -> if (snippet.isNotEmpty()) "HTTP " + code + ": " + snippet else "HTTP " + code
+        }
+    }
+
+    fun streamChat(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        messages: List<Pair<String, String>>,
+        temperature: Float,
+        handle: ApiHandle,
+        onToken: (String) -> Unit,
+        onDone: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        Thread {
+            try {
+                val url = URL(baseUrl.trim().trimEnd('/') + "/chat/completions")
+                val conn = url.openConnection() as HttpURLConnection
+                handle.conn = conn
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 20000
+                conn.readTimeout = 120000
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("Accept", "text/event-stream")
+                if (apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + apiKey)
+                conn.doOutput = true
+                val arr = JSONArray()
+                for ((role, content) in messages) arr.put(JSONObject().put("role", role).put("content", content))
+                val body = JSONObject()
+                    .put("model", model)
+                    .put("stream", true)
+                    .put("temperature", temperature.toDouble())
+                    .put("messages", arr)
+                val out = conn.outputStream
+                out.write(body.toString().toByteArray(Charsets.UTF_8))
+                out.close()
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val err = try { conn.errorStream?.bufferedReader()?.readText() ?: "" } catch (e: Exception) { "" }
+                    if (!handle.stopped) onError(friendlyError(code, err))
+                    return@Thread
+                }
+                val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (handle.stopped) break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") break
+                    if (data.isEmpty()) continue
+                    try {
+                        val obj = JSONObject(data)
+                        val choices = obj.optJSONArray("choices")
+                        if (choices != null && choices.length() > 0) {
+                            val delta = choices.getJSONObject(0).optJSONObject("delta")
+                            if (delta != null) {
+                                val c = delta.optString("content", "")
+                                if (c.isNotEmpty()) onToken(c)
+                            }
+                        }
+                    } catch (e: Exception) { }
+                }
+                if (!handle.stopped) onDone()
+            } catch (e: Exception) {
+                if (!handle.stopped) onError("Gagal terhubung ke provider: " + (e.message ?: "network error"))
+            }
+        }.start()
+    }
+
+    fun testConnection(baseUrl: String, apiKey: String, callback: (String) -> Unit) {
+        Thread {
+            val started = System.currentTimeMillis()
+            try {
+                val url = URL(baseUrl.trim().trimEnd('/') + "/models")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
+                if (apiKey.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + apiKey)
+                val code = conn.responseCode
+                val ms = System.currentTimeMillis() - started
+                if (code in 200..299) {
+                    callback("Terhubung · " + ms + " ms")
+                } else {
+                    val err = try { conn.errorStream?.bufferedReader()?.readText() ?: "" } catch (e: Exception) { "" }
+                    callback(friendlyError(code, err))
+                }
+            } catch (e: Exception) {
+                callback("Gagal terhubung: " + (e.message ?: "network error"))
+            }
+        }.start()
+    }
+}

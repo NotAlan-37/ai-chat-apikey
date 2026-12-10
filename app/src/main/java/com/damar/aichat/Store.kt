@@ -1,1 +1,115 @@
-package com.damar.aichat\n\nimport android.content.Context\nimport org.json.JSONArray\nimport org.json.JSONObject\n\ndata class ProviderDef(\n    val id: String,\n    val name: String,\n    val defaultBase: String,\n    val models: List<String>,\n    val requiresKey: Boolean = true\n)\n\nobject Providers {\n    val list: List<ProviderDef> = listOf(\n        ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1", listOf("deepseek-chat", "deepseek-reasoner")),\n        ProviderDef("openai", "OpenAI", "https://api.openai.com/v1", listOf("gpt-4o-mini", "gpt-4o")),\n        ProviderDef("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", listOf("gemini-2.0-flash", "gemini-2.5-flash")),\n        ProviderDef("claude", "Claude", "https://api.anthropic.com/v1", listOf("claude-sonnet-4-5", "claude-haiku-4-5")),\n        ProviderDef("custom", "OpenAI-compatible", "https://api.openai.com/v1", listOf("gpt-4o-mini"), requiresKey = false)\n    )\n    fun byId(id: String): ProviderDef = list.firstOrNull { it.id == id } ?: list.first()\n}\n\ndata class Msg(val role: String, val content: String)\n\ndata class Conversation(\n    var id: String,\n    var title: String,\n    var providerId: String,\n    var model: String,\n    var updatedAt: Long,\n    val messages: MutableList<Msg>\n)\n\nclass Store(context: Context) {\n    private val prefs = context.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)\n\n    fun getKey(providerId: String): String = prefs.getString("key_" + providerId, "") ?: ""\n    fun setKey(providerId: String, value: String) { prefs.edit().putString("key_" + providerId, value).apply() }\n\n    fun getBase(providerId: String, def: String): String = prefs.getString("base_" + providerId, def) ?: def\n    fun setBase(providerId: String, value: String) { prefs.edit().putString("base_" + providerId, value).apply() }\n\n    fun getModel(providerId: String, def: String): String = prefs.getString("model_" + providerId, def) ?: def\n    fun setModel(providerId: String, value: String) { if (value.isNotBlank()) prefs.edit().putString("model_" + providerId, value).apply() }\n\n    var activeProvider: String\n        get() = prefs.getString("active_provider", "deepseek") ?: "deepseek"\n        set(v) { prefs.edit().putString("active_provider", v).apply() }\n\n    var temperature: Float\n        get() = prefs.getFloat("temperature", 0.7f)\n        set(v) { prefs.edit().putFloat("temperature", v).apply() }\n\n    var systemPrompt: String\n        get() = prefs.getString("system_prompt", "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain.") ?: ""\n        set(v) { prefs.edit().putString("system_prompt", v).apply() }\n\n    var userName: String\n        get() = prefs.getString("user_name", "Damar") ?: "Damar"\n        set(v) { prefs.edit().putString("user_name", v).apply() }\n\n    var streamingEnabled: Boolean\n        get() = prefs.getBoolean("streaming", true)\n        set(v) { prefs.edit().putBoolean("streaming", v).apply() }\n\n    fun loadConversations(): MutableList<Conversation> {\n        val out = mutableListOf<Conversation>()\n        val raw = prefs.getString("conversations", "") ?: ""\n        if (raw.isBlank()) return out\n        try {\n            val arr = JSONArray(raw)\n            for (i in 0 until arr.length()) {\n                val o = arr.getJSONObject(i)\n                val msgs = mutableListOf<Msg>()\n                val ma = o.optJSONArray("messages")\n                if (ma != null) {\n                    for (j in 0 until ma.length()) {\n                        val m = ma.getJSONObject(j)\n                        msgs.add(Msg(m.optString("role", "user"), m.optString("content", "")))\n                    }\n                }\n                out.add(Conversation(\n                    o.optString("id", i.toString()),\n                    o.optString("title", "Chat baru"),\n                    o.optString("provider", "deepseek"),\n                    o.optString("model", ""),\n                    o.optLong("updatedAt", 0L),\n                    msgs\n                ))\n            }\n        } catch (e: Exception) { }\n        return out\n    }\n\n    fun saveConversations(list: List<Conversation>) {\n        val arr = JSONArray()\n        for (c in list) {\n            val ma = JSONArray()\n            for (m in c.messages) ma.put(JSONObject().put("role", m.role).put("content", m.content))\n            arr.put(JSONObject()\n                .put("id", c.id)\n                .put("title", c.title)\n                .put("provider", c.providerId)\n                .put("model", c.model)\n                .put("updatedAt", c.updatedAt)\n                .put("messages", ma))\n        }\n        prefs.edit().putString("conversations", arr.toString()).apply()\n    }\n\n    fun wipeAll() { prefs.edit().clear().apply() }\n}\n
+package com.damar.aichat
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ProviderDef(
+    val id: String,
+    val name: String,
+    val defaultBase: String,
+    val models: List<String>,
+    val requiresKey: Boolean = true
+)
+
+object Providers {
+    val list: List<ProviderDef> = listOf(
+        ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1", listOf("deepseek-chat", "deepseek-reasoner")),
+        ProviderDef("openai", "OpenAI", "https://api.openai.com/v1", listOf("gpt-4o-mini", "gpt-4o")),
+        ProviderDef("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", listOf("gemini-2.0-flash", "gemini-2.5-flash")),
+        ProviderDef("claude", "Claude", "https://api.anthropic.com/v1", listOf("claude-sonnet-4-5", "claude-haiku-4-5")),
+        ProviderDef("custom", "OpenAI-compatible", "https://api.openai.com/v1", listOf("gpt-4o-mini"), requiresKey = false)
+    )
+    fun byId(id: String): ProviderDef = list.firstOrNull { it.id == id } ?: list.first()
+}
+
+data class Msg(val role: String, val content: String)
+
+data class Conversation(
+    var id: String,
+    var title: String,
+    var providerId: String,
+    var model: String,
+    var updatedAt: Long,
+    val messages: MutableList<Msg>
+)
+
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)
+
+    fun getKey(providerId: String): String = prefs.getString("key_" + providerId, "") ?: ""
+    fun setKey(providerId: String, value: String) { prefs.edit().putString("key_" + providerId, value).apply() }
+
+    fun getBase(providerId: String, def: String): String = prefs.getString("base_" + providerId, def) ?: def
+    fun setBase(providerId: String, value: String) { prefs.edit().putString("base_" + providerId, value).apply() }
+
+    fun getModel(providerId: String, def: String): String = prefs.getString("model_" + providerId, def) ?: def
+    fun setModel(providerId: String, value: String) { if (value.isNotBlank()) prefs.edit().putString("model_" + providerId, value).apply() }
+
+    var activeProvider: String
+        get() = prefs.getString("active_provider", "deepseek") ?: "deepseek"
+        set(v) { prefs.edit().putString("active_provider", v).apply() }
+
+    var temperature: Float
+        get() = prefs.getFloat("temperature", 0.7f)
+        set(v) { prefs.edit().putFloat("temperature", v).apply() }
+
+    var systemPrompt: String
+        get() = prefs.getString("system_prompt", "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain.") ?: ""
+        set(v) { prefs.edit().putString("system_prompt", v).apply() }
+
+    var userName: String
+        get() = prefs.getString("user_name", "Damar") ?: "Damar"
+        set(v) { prefs.edit().putString("user_name", v).apply() }
+
+    var streamingEnabled: Boolean
+        get() = prefs.getBoolean("streaming", true)
+        set(v) { prefs.edit().putBoolean("streaming", v).apply() }
+
+    fun loadConversations(): MutableList<Conversation> {
+        val out = mutableListOf<Conversation>()
+        val raw = prefs.getString("conversations", "") ?: ""
+        if (raw.isBlank()) return out
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val msgs = mutableListOf<Msg>()
+                val ma = o.optJSONArray("messages")
+                if (ma != null) {
+                    for (j in 0 until ma.length()) {
+                        val m = ma.getJSONObject(j)
+                        msgs.add(Msg(m.optString("role", "user"), m.optString("content", "")))
+                    }
+                }
+                out.add(Conversation(
+                    o.optString("id", i.toString()),
+                    o.optString("title", "Chat baru"),
+                    o.optString("provider", "deepseek"),
+                    o.optString("model", ""),
+                    o.optLong("updatedAt", 0L),
+                    msgs
+                ))
+            }
+        } catch (e: Exception) { }
+        return out
+    }
+
+    fun saveConversations(list: List<Conversation>) {
+        val arr = JSONArray()
+        for (c in list) {
+            val ma = JSONArray()
+            for (m in c.messages) ma.put(JSONObject().put("role", m.role).put("content", m.content))
+            arr.put(JSONObject()
+                .put("id", c.id)
+                .put("title", c.title)
+                .put("provider", c.providerId)
+                .put("model", c.model)
+                .put("updatedAt", c.updatedAt)
+                .put("messages", ma))
+        }
+        prefs.edit().putString("conversations", arr.toString()).apply()
+    }
+
+    fun wipeAll() { prefs.edit().clear().apply() }
+}
