@@ -12,13 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -111,7 +111,7 @@ fun MessageItem(
                 if (msg.content.isBlank()) {
                     TypingDots()
                 } else {
-                    SelectionContainer { MiniMarkdown(msg.content) }
+                    MiniMarkdown(msg.content)
                     if (isStreamingLast) {
                         Spacer(Modifier.height(10.dp))
                         TypingDots()
@@ -119,12 +119,12 @@ fun MessageItem(
                 }
                 if (msg.content.isNotBlank() && !isStreamingLast) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 2.dp)) {
-                        ActionText("Salin", Icons.Filled.ContentCopy) {
+                        ActionText("Salin") {
                             clipboard.setText(AnnotatedString(msg.content))
                             Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
                         }
                         if (showRegen) {
-                            ActionText("Ulangi", Icons.Filled.Refresh) { onRegen() }
+                            ActionText("Ulangi") { onRegen() }
                         }
                     }
                 }
@@ -142,10 +142,11 @@ private fun Box36(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ActionText(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
+private fun ActionText(text: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+    ) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -283,7 +284,6 @@ private fun parseBlocks(segment: String): List<MdBlock> {
 }
 
 fun inlineAnnotated(line: String): AnnotatedString {
-    val surface2 = AiSurface2
     return buildAnnotatedString {
         var i = 0
         while (i < line.length) {
@@ -313,8 +313,7 @@ fun inlineAnnotated(line: String): AnnotatedString {
                     pushStyle(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
-                            background = surface2,
-                            fontSize = 14.sp
+                            fontSize = 14.5.sp
                         )
                     )
                     append(line.substring(i + 1, end))

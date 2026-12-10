@@ -142,10 +142,10 @@ fun ChatScreen(state: ChatState) {
 @Composable
 private fun ChatHeader(state: ChatState, onHistory: () -> Unit, onModels: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column {
+    Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CircleIconButton(Icons.Filled.Menu, "Riwayat chat", onHistory)
@@ -171,8 +171,8 @@ private fun ChatHeader(state: ChatState, onHistory: () -> Unit, onModels: () -> 
                     }
                 }
                 Spacer(Modifier.width(2.dp))
-                CircleIconButton(Icons.Filled.Add, "Chat baru") { state.newChat() }
-                CircleIconButton(Icons.Filled.Settings, "Pengaturan") { state.go("settings") }
+                CircleIconButton(Icons.Filled.Add, "Chat baru", onClick = { state.newChat() })
+                CircleIconButton(Icons.Filled.Settings, "Pengaturan", onClick = { state.go("settings") })
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)))
