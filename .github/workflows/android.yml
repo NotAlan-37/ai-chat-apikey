@@ -52,7 +52,7 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          find app/build/outputs/apk -name "*.apk" -exec cp {} out/ \\
+          find app/build/outputs/apk -name "*.apk" -exec cp {} out/ \;
           ls -la out || true
 
       - name: Upload APK
