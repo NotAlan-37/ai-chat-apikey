@@ -1,8 +1,6 @@
 name: Build APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       build_type:
@@ -68,7 +66,7 @@ jobs:
         with:
           tag_name: v0.1.2
           name: AI Chat v0.1.2
-          body: "AI Chat (BYOK) 0.1.0 - update bisa di-install di atas versi sebelumnya, data tetap aman."
+          body: "AI Chat (BYOK) 0.1.2 - API key terenkripsi, tema gelap, tampilan Pengaturan baru. Update langsung di atas versi lama, data tetap aman."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true
