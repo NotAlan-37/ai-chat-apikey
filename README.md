@@ -1,1 +1,49 @@
-# AI Chat (BYOK)\n\nAplikasi Android chat AI dengan API key milik sendiri.\nPrototipe desain ada di folder `design/` (chat.html 1080x2460 + preview.html).\nAplikasi Android ada di root proyek ini (Gradle Kotlin DSL + Jetpack Compose).\n\n## Identitas aplikasi (JANGAN diubah)\n\n- applicationId / namespace: `com.damar.aichat`\n- Signing keystore: `app/aichat.jks` (alias `aichat`, password `ai-chat-2026`)\n\nIdentitas dan keystore yang tetap + versionCode yang naik adalah syarat\nAPK baru bisa di-install langsung di atas versi lama (update tanpa\ninstall ulang, data chat dan API key tetap aman).\nJangan pernah mengganti keystore atau applicationId di tengah jalan.\n\n## Update ke versi baru (alur rutin)\n\n1. Naikkan versi (versionCode +1, versionName patch +1, tag di workflow ikut):\n\n       powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\damar\.local\share\opencode\files\scripts\versi-apk.ps1" -Project "D:\opencode\project\ai-chat-apikey" -Bump\n\n   Cek dulu tanpa mengubah apa pun: jalankan tanpa `-Bump`.\n2. Commit perubahan.\n3. Build lewat GitHub Actions (ghapk.build), tipe release.\n4. Install APK baru di atas aplikasi lama: Android akan memperbarui\n   aplikasi yang ada, riwayat chat dan API key tidak hilang.\n\n## Build\n\nBuild dilakukan di GitHub Actions (mesin lokal tidak perlu Android SDK).\nWorkflow `.github/workflows/android.yml` menandatangani release dengan\nkeystore yang sama dan menerbitkan aset di GitHub Release\n(tag mengikuti versionName, misalnya `v0.1.0`).\n\n## Catatan keamanan\n\n- API key tersimpan hanya di perangkat (SharedPreferences privat aplikasi),\n  tidak pernah dikirim ke server lain selain provider yang dipilih.\n- Repo ini sebaiknya privat karena keystore ikut ter-commit di dalamnya\n  (pola yang sama dengan proyek note-block-studio).\n- Cadangkan juga `app/aichat.jks`; kalau file ini hilang, update tanpa\n  install ulang tidak akan bisa dilakukan lagi.\n
+# AI Chat (BYOK)
+
+Aplikasi Android chat AI dengan API key milik sendiri. Prototipe desain ada di folder `design/` (chat.html 1080x2460 + preview.html). Aplikasi Android ada di root proyek ini (Gradle Kotlin DSL + Jetpack Compose).
+
+## Identitas aplikasi (JANGAN diubah)
+
+- applicationId / namespace: `com.damar.aichat`
+- Signing keystore: `app/aichat.jks` (alias `aichat`, password `ai-chat-2026`)
+
+Identitas dan keystore yang tetap + versionCode yang naik adalah syarat APK baru bisa di-install langsung di atas versi lama (update tanpa install ulang, data chat dan API key tetap aman). Jangan pernah mengganti keystore atau applicationId di tengah jalan.
+
+## Update ke versi baru (alur rutin)
+
+1. Naikkan versi (versionCode +1, versionName patch +1, tag di workflow ikut):
+
+       powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\damar\.local\share\opencode\files\scripts\versi-apk.ps1" -Project "D:\opencode\project\ai-chat-apikey" -Bump
+
+   Cek dulu tanpa mengubah apa pun: jalankan tanpa `-Bump`.
+2. Commit perubahan.
+3. Build lewat GitHub Actions: `ghapk.push` lalu `ghapk.build` (tipe release).
+4. Install APK baru di atas aplikasi lama: Android memperbarui aplikasi yang ada, riwayat chat dan API key tidak hilang.
+
+`dist/app-release.apk` adalah salinan APK hasil build terakhir yang diunduh dari GitHub Actions.
+
+## Struktur kode
+
+| File | Isi |
+| --- | --- |
+| `MainActivity.kt` | Entry point: edge-to-edge, tema, ViewModel |
+| `ChatState.kt` | Semua state aplikasi (ViewModel): kirim pesan, riwayat, pengaturan |
+| `ChatScreen.kt` | Layar chat: header, daftar pesan, composer, empty state |
+| `SettingsScreen.kt` | Layar Pengaturan berbasis baris yang bisa diketuk + dialog |
+| `HistorySheet.kt` | Panel riwayat dari kiri |
+| `Markdown.kt` | Renderer markdown ringan + kartu kode |
+| `Components.kt` | Komponen UI bersama (TopBar, NavRow, PillChip, dll.) |
+| `Theme.kt` | Palet terang & gelap, tipografi |
+| `Store.kt` | Provider, enkripsi API key, penyimpanan SharedPreferences + JSON |
+| `ApiClient.kt` | Streaming SSE, fallback non-stream, tes koneksi |
+
+## Build
+
+Build dilakukan di GitHub Actions (mesin lokal tidak perlu Android SDK). Workflow `.github/workflows/android.yml` hanya berjalan lewat `workflow_dispatch`, menandatangani release dengan keystore yang sama dan menerbitkan aset di GitHub Release.
+
+## Catatan keamanan
+
+- API key disimpan di SharedPreferences privat aplikasi dan dienkripsi AES-256-GCM dengan kunci di AndroidKeyStore (bila keystore perangkat tersedia).
+- `allowBackup=false` + `data_extraction_rules.xml` mencegah API key ikut ke cloud backup atau transfer perangkat.
+- Repo ini sebaiknya privat karena keystore ikut ter-commit di dalamnya.
+- Cadangkan `app/aichat.jks`; kalau file ini hilang, update tanpa install ulang tidak akan bisa dilakukan lagi.
