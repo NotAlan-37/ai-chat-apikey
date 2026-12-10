@@ -119,37 +119,40 @@ class ChatState(val store: Store) : ViewModel() {
     fun selectModel(pid: String, m: String) {
         if (pid != providerId) selectProvider(pid)
         model = m
-        scheduleSave("model") { store.setModel(pid, m) }
+        store.setModel(pid, m)
     }
 
     fun setKeyField(v: String) {
         apiKey = v
-        scheduleSave("key") { store.setKey(providerId, v) }
+        store.setKey(providerId, v)
     }
 
     fun setBaseField(v: String) {
         baseUrl = v
-        scheduleSave("base") { store.setBase(providerId, v) }
+        store.setBase(providerId, v)
     }
 
     fun setModelField(v: String) {
         model = v
-        scheduleSave("model") { store.setModel(providerId, v) }
+        store.setModel(providerId, v)
     }
 
     fun setTemp(v: Float) {
-        temperature = v
-        store.temperature = v
+        temperature = v.coerceIn(0f, 2f)
+    }
+
+    fun commitTemp() {
+        store.temperature = temperature
     }
 
     fun setSys(v: String) {
         systemPrompt = v
-        scheduleSave("sys") { store.systemPrompt = v }
+        store.systemPrompt = v
     }
 
     fun setUserName(v: String) {
         userNameTxt = v
-        scheduleSave("name") { store.userName = v }
+        store.userName = v
     }
 
     fun applyStreaming(v: Boolean) {

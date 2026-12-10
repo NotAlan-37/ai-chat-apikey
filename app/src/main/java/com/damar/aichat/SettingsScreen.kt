@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -225,6 +225,7 @@ fun SettingsScreen(state: ChatState) {
                     Slider(
                         value = state.temperature,
                         onValueChange = { state.setTemp(it) },
+                        onValueChangeFinished = { state.commitTemp() },
                         valueRange = 0f..2f,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -297,7 +298,7 @@ fun SettingsScreen(state: ChatState) {
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
                         ) {
-                            Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Hapus semua data", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                         }
