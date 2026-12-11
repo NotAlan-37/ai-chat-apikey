@@ -34,7 +34,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -287,48 +289,94 @@ fun inlineAnnotated(line: String, codeBg: Color = Color.Transparent): AnnotatedS
     return buildAnnotatedString {
         var i = 0
         while (i < line.length) {
-            if (line.startsWith("**", i)) {
-                val end = line.indexOf("**", i + 2)
-                if (end > i + 1) {
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                    append(line.substring(i + 2, end))
-                    pop()
-                    i = end + 2
-                    continue
-                }
-            }
-            if (line.startsWith("~~", i)) {
-                val end = line.indexOf("~~", i + 2)
-                if (end > i + 1) {
-                    pushStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough))
-                    append(line.substring(i + 2, end))
-                    pop()
-                    i = end + 2
-                    continue
-                }
-            }
             if (line[i] == '`') {
                 val end = line.indexOf('`', i + 1)
                 if (end > i + 1) {
-                    pushStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 14.5.sp,
-                            background = codeBg
-                        )
-                    )
+                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.5.sp, background = codeBg))
                     append(line.substring(i + 1, end))
                     pop()
                     i = end + 1
                     continue
                 }
             }
-            append(line[i].toString())
+            if (line.startsWith("~~", i)) {
+                val end = line.indexOf("~~", i + 2)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                    append(line.substring(i + 2, end))
+                    pop()
+                    i = end + 2
+                    continue
+                }
+            }
+            if (line.startsWith("***", i)) {
+                val end = line.indexOf("***", i + 3)
+                if (end > i + 2) {
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
+                    append(line.substring(i + 3, end))
+                    pop()
+                    i = end + 3
+                    continue
+                }
+            }
+            if (line.startsWith("**", i)) {
+                val end = line.indexOf("**", i + 2)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                    append(inlineItalic(line.substring(i + 2, end), codeBg))
+                    pop()
+                    i = end + 2
+                    continue
+                }
+            }
+            val single = line[i]
+            if (single == '*' || single == '_') {
+                val end = line.indexOf(single, i + 1)
+                val blocked = end < 0 || end == i + 1 || (end + 1 < line.length && line[end + 1] == ' ')
+                if (!blocked) {
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    append(line.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                    continue
+                }
+            }
+            append(single.toString())
             i++
         }
     }
 }
 
+/** Gaya miring di dalam isi yang sudah tebal, mis. **kata *miring* lagi**. */
+private fun inlineItalic(inner: String, codeBg: Color): AnnotatedString =
+    buildAnnotatedString {
+        var i = 0
+        while (i < inner.length) {
+            val c = inner[i]
+            if (c == '*' || c == '_') {
+                val end = inner.indexOf(c, i + 1)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    append(inner.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                    continue
+                }
+            }
+            if (c == '`') {
+                val end = inner.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.5.sp, background = codeBg))
+                    append(inner.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                    continue
+                }
+            }
+            append(c.toString())
+            i++
+        }
+    }
 @Composable
 fun CodeBlock(code: String, lang: String) {
     val clipboard = LocalClipboardManager.current
