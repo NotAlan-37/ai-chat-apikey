@@ -199,29 +199,61 @@ class Store(context: Context) {
         return out
     }
 
+    // ---------- penyimpanan riwayat di thread latar ----------
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "aichat-save").apply { isDaemon = true }
+    }
+    private val pendingSave = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    /**
+     * Serialisasi + tulis riwayat di luar main thread. Kalau ada beberapa
+     * penyimpanan beruntun, hanya yang terbaru yang benar-benar ditulis.
+     */
     fun saveConversations(list: List<Conversation>) {
+        val payload = buildJson(list)
+        pendingSave.set(payload)
+        saver.execute {
+            val latest = pendingSave.getAndSet(null) ?: return@execute
+            try { prefs.edit().putString("conversations", latest).apply() } catch (e: Exception) { }
+        }
+    }
+
+    private fun buildJson(list: List<Conversation>): String {
         val arr = JSONArray()
         for (c in list.take(MAX_CONVERSATIONS)) {
             val ma = JSONArray()
             for (m in c.messages) {
-                ma.put(JSONObject()
-                    .put("id", m.id)
-                    .put("role", m.role)
-                    .put("content", m.content)
-                    .put("provider", m.providerId))
+                ma.put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("role", m.role)
+                        .put("content", m.content)
+                        .put("provider", m.providerId)
+                )
             }
-            arr.put(JSONObject()
-                .put("id", c.id)
-                .put("title", c.title)
-                .put("provider", c.providerId)
-                .put("model", c.model)
-                .put("updatedAt", c.updatedAt)
-                .put("messages", ma))
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("title", c.title)
+                    .put("provider", c.providerId)
+                    .put("model", c.model)
+                    .put("updatedAt", c.updatedAt)
+                    .put("messages", ma)
+            )
         }
-        prefs.edit().putString("conversations", arr.toString()).apply()
+        return arr.toString()
     }
 
+    /** Tunggu penyimpanan yang masih berjalan selesai (dipakai sebelum wipe). */
+    fun flushSaves() {
+        val latest = pendingSave.getAndSet(null)
+        if (latest != null) {
+            try { prefs.edit().putString("conversations", latest).apply() } catch (e: Exception) { }
+        }
+        try { saver.submit { }.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { }
+    }
     fun wipeAll() {
+        flushSaves()
         prefs.edit().clear().apply()
         Providers.list.forEach { p -> prefs.edit().remove("key_" + p.id).apply() }
     }
