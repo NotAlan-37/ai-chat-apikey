@@ -209,14 +209,14 @@ fun TextBlock(segment: String) {
                     Text("•", fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(9.dp))
                     SelectionContainer {
-                        Text(inlineAnnotated(b.text), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(inlineAnnotated(b.text, MaterialTheme.colorScheme.surfaceVariant), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 is MdBlock.Numbered -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Text(b.marker, fontSize = 15.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(9.dp))
                     SelectionContainer {
-                        Text(inlineAnnotated(b.text), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text(inlineAnnotated(b.text, MaterialTheme.colorScheme.surfaceVariant), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 is MdBlock.Quote -> Row(
@@ -228,10 +228,10 @@ fun TextBlock(segment: String) {
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
                     )
                     Spacer(Modifier.width(11.dp))
-                    Text(inlineAnnotated(b.text), fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(inlineAnnotated(b.text, MaterialTheme.colorScheme.surfaceVariant), fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is MdBlock.Paragraph -> SelectionContainer {
-                    Text(inlineAnnotated(b.text), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(inlineAnnotated(b.text, MaterialTheme.colorScheme.surfaceVariant), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
                 MdBlock.Spacer -> Spacer(Modifier.height(4.dp))
             }
@@ -283,7 +283,7 @@ private fun parseBlocks(segment: String): List<MdBlock> {
     return out
 }
 
-fun inlineAnnotated(line: String): AnnotatedString {
+fun inlineAnnotated(line: String, codeBg: Color = Color.Transparent): AnnotatedString {
     return buildAnnotatedString {
         var i = 0
         while (i < line.length) {
@@ -313,7 +313,8 @@ fun inlineAnnotated(line: String): AnnotatedString {
                     pushStyle(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 14.5.sp
+                            fontSize = 14.5.sp,
+                            background = codeBg
                         )
                     )
                     append(line.substring(i + 1, end))
