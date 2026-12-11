@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Provider cloud memakai HTTPS. HTTP polos hanya dibutuhkan untuk server
+  OpenAI-compatible milik sendiri (Ollama, LM Studio, llama.cpp) yang biasanya
+  berjalan di alamat LAN seperti http://192.168.1.10:11434. Android tidak bisa
+  memakai CIDR di sini, jadi HTTP diizinkan; alamat tujuan tetap hanya yang
+  kamu isi sendiri di Pengaturan.
+-->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

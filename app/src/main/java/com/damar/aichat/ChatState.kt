@@ -55,8 +55,8 @@ class ChatState(val store: Store) : ViewModel() {
     val conversations = mutableStateListOf<Conversation>()
 
     private var handle: ApiHandle? = null
+    private var testToken = 0
     private val main = Handler(Looper.getMainLooper())
-    private val pendingSaves = mutableMapOf<String, Runnable>()
 
     init {
         conversations.addAll(store.loadConversations())
@@ -83,25 +83,7 @@ class ChatState(val store: Store) : ViewModel() {
     // ---------- draft composer ----------
     fun onDraft(v: String) { draft = v }
 
-    // ---------- penyimpanan tertunda ----------
-    private fun scheduleSave(tag: String, action: () -> Unit) {
-        pendingSaves.remove(tag)?.let { main.removeCallbacks(it) }
-        val r = Runnable {
-            pendingSaves.remove(tag)
-            action()
-        }
-        pendingSaves[tag] = r
-        main.postDelayed(r, 380)
-    }
-
-    private fun flushSaves() {
-        val copy = pendingSaves.toMap()
-        pendingSaves.clear()
-        copy.forEach { (_, r) -> main.removeCallbacks(r); r.run() }
-    }
-
     override fun onCleared() {
-        flushSaves()
         handle?.cancel()
         super.onCleared()
     }
@@ -170,8 +152,10 @@ class ChatState(val store: Store) : ViewModel() {
         testing = true
         testStatus = ""
         val p = provider()
+        val token = ++testToken
         ApiClient.testConnection(baseUrl, apiKey, model, p.anthropic) { result, ok ->
             main.post {
+                if (token != testToken) return@post
                 testing = false
                 testStatus = result
                 testOk = ok

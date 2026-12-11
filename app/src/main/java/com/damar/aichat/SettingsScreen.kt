@@ -267,12 +267,19 @@ fun SettingsScreen(state: ChatState) {
                         onCheckedChange = { state.applyStreaming(it) }
                     )
                     ThemeRow(state)
-                    NavRow(
-                        title = "Versi",
-                        value = versionName,
-                        showDivider = false,
-                        onClick = {}
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Versi", color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 15.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            versionName, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp, maxLines = 1
+                        )
+                    }
                 }
             }
 
