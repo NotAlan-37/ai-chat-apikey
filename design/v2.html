@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Chat — desain v2 (Ledger)</title>
+<style>
+:root{
+  --bg:#F7F8FA; --sf:#FFFFFF; --sf2:#EFF1F5; --hair:#E1E5EB;
+  --ink:#0F1218; --ink2:#39404C; --mut:#6B7484;
+  --ac:#2E4BFF; --acs:#EBEFFF;
+  --code:#0E1015; --codeline:#1E2128;
+  --ok:#146B3A; --okb:#E9F6EE; --er:#B3261E; --erb:#FCEBE9;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#E9EBEF;color:var(--ink);font-family:"Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.board{display:flex;gap:28px;padding:34px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:10px}
+.cap{font:700 9px/1 Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:#79818F}
+.stage{zoom:2;width:390px;height:844px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden;border:1px solid #D3D7DE;position:relative}
+body.full .stage{height:auto}
+body.full .body{overflow:visible}
+body.full .board{padding:0;gap:0}
+body.full .col:not(.sel){display:none}
+body.full .cap{display:none}
+body.full .stage{border:0}
+.mono{font-family:Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums}
+.micro{font:700 8.5px/1 Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--mut)}
+.serif{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.01em;font-weight:400}
+.sq{width:8px;height:8px;background:var(--ac);flex:none}
+.sbar{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font:600 9px/1 Consolas,monospace;color:var(--ink2)}
+.sbar .r{display:flex;gap:5px;align-items:center}
+.bars{display:flex;gap:1.5px;align-items:flex-end;height:7px}
+.bars i{display:block;width:2px;background:var(--ink2)}
+.bars i:nth-child(1){height:3px}.bars i:nth-child(2){height:5px}.bars i:nth-child(3){height:7px}
+.hdr{height:46px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--hair)}
+.brand{display:flex;align-items:center;gap:7px}
+.brand b{font:700 8.5px/1 Consolas,monospace;letter-spacing:.2em;color:var(--ink)}
+.sp{flex:1}
+.ib{width:30px;height:30px;border:1px solid var(--hair);background:var(--sf);border-radius:2px;display:grid;place-items:center;color:var(--ink2)}
+.hsub{height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--hair)}
+.hsub .m{font:500 10px/1 Consolas,monospace;letter-spacing:.06em;color:var(--ink2);text-transform:uppercase}
+.hsub .a{font:700 8px/1 Consolas,monospace;letter-spacing:.14em;color:var(--ac)}
+.body{flex:1;overflow:hidden;padding:18px 18px 0;min-height:0}
+.body.flexed{display:flex;flex-direction:column}
+.body.flexed .discl{margin-top:auto;padding-bottom:18px}
+.hello{font-size:32px;line-height:1.1}
+.sub{font-size:13px;line-height:1.6;color:var(--mut);margin-top:10px;max-width:310px}
+.notice{margin-top:20px;border:1px solid var(--hair);border-left:2px solid var(--ac);background:var(--sf);padding:11px 12px;display:flex;align-items:center;gap:10px}
+.notice .k{flex:1;min-width:0}
+.notice b{display:block;font:700 8.5px/1 Consolas,monospace;letter-spacing:.14em;color:var(--ac)}
+.notice span{display:block;font-size:11.5px;line-height:1.45;color:var(--mut);margin-top:5px}
+.notice .go{font:700 8px/1 Consolas,monospace;letter-spacing:.12em;color:var(--ac);flex:none}
+.secrow{display:flex;align-items:center;gap:10px;margin:24px 0 0}
+.secrow .micro{flex:none}
+.rule{flex:1;height:1px;background:var(--hair)}
+.sug{display:flex;align-items:center;gap:12px;height:56px;width:100%;background:none;border:0;border-bottom:1px solid var(--hair);text-align:left;color:var(--ink)}
+.sug .n{font:500 9.5px/1 Consolas,monospace;color:var(--mut);width:15px;flex:none}
+.sug .t{flex:1;font-size:13px;line-height:1.35}
+.sug .ar{font:400 13px/1 Consolas,monospace;color:var(--mut)}
+.discl{font:500 8px/1.5 Consolas,monospace;letter-spacing:.12em;color:#9AA2AF;margin-top:22px}
+.cmpz{flex:none;padding:10px 14px 12px;border-top:1px solid var(--hair)}
+.cmp{display:flex;align-items:flex-end;gap:8px;border:1px solid var(--hair);background:var(--sf);padding:8px 8px 8px 12px;border-radius:2px}
+.cmp .ph{flex:1;font-size:13.5px;color:var(--mut);padding:6px 0 7px;line-height:1.4}
+.snd{width:34px;height:34px;background:var(--ac);border:0;border-radius:2px;display:grid;place-items:center;color:#fff;flex:none}
+.snd.stop{background:var(--ink)}
+.meta{display:flex;justify-content:space-between;margin-top:8px;font:600 8px/1 Consolas,monospace;letter-spacing:.13em;color:#8A92A0}
+.dateband{display:flex;align-items:center;gap:10px;margin:2px 0 18px}
+.dateband .micro{flex:none}
+.msg{margin-bottom:22px}
+.ubub{margin-left:auto;max-width:84%;background:var(--sf);border:1px solid var(--hair);border-radius:2px;padding:11px 13px;font-size:13.5px;line-height:1.55}
+.ameta{display:flex;align-items:center;gap:8px;margin-bottom:9px;font:700 8px/1 Consolas,monospace;letter-spacing:.14em;color:var(--mut);text-transform:uppercase}
+.ameta .sq{width:6px;height:6px}
+.md{font-size:14px;line-height:1.62}
+.md p{margin-bottom:10px}
+.md strong{font-weight:700}
+.md em{font-style:italic}
+.md code{font:500 12px/1 Consolas,monospace;background:var(--sf2);border:1px solid var(--hair);border-radius:1px;padding:1.5px 4px}
+.md ul{list-style:none;margin:0 0 10px}
+.md li{position:relative;padding-left:14px;margin-bottom:5px}
+.md li:before{content:"–";position:absolute;left:0;color:var(--mut)}
+.codeblk{border:1px solid var(--codeline);background:var(--code);margin:12px 0;border-radius:2px}
+.codehd{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid var(--codeline);font:700 8px/1 Consolas,monospace;letter-spacing:.14em;color:#8C93A3}
+.codehd .c{color:#A9B8FF}
+.codeblk pre{padding:10px;font:400 11.5px/1.7 Consolas,monospace;color:#E6E8EE;white-space:pre;overflow-x:auto}
+.acts{display:flex;gap:14px;margin-top:10px;font:700 8px/1 Consolas,monospace;letter-spacing:.13em;color:var(--mut)}
+.acts .b{color:var(--ac)}
+.row{display:flex;align-items:center;gap:12px;height:46px;width:100%;background:none;border:0;border-bottom:1px solid var(--hair);text-align:left;color:var(--ink);padding:0 0 0 10px;position:relative}
+.row.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--ac)}
+.row.on .lb{font-weight:600}
+.row .lb{font-size:13px;flex:1;min-width:0}
+.row .vl{font:500 9.5px/1 Consolas,monospace;letter-spacing:.02em;color:var(--mut);max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .ch{font:400 12px/1 Consolas,monospace;color:#A6ADBA;flex:none}
+.radio{width:12px;height:12px;border:1px solid #B9C0CB;flex:none;display:grid;place-items:center;border-radius:1px}
+.radio.on{border-color:var(--ac);background:var(--ac)}
+.strip{display:flex;align-items:center;gap:7px;padding:9px 0 2px;font:700 8px/1 Consolas,monospace;letter-spacing:.14em;color:var(--ok)}
+.strip .d{width:5px;height:5px;background:var(--ok);flex:none}
+.btn{height:42px;width:100%;background:var(--ac);color:#fff;border:0;border-radius:2px;font:700 9px/1 Consolas,monospace;letter-spacing:.16em;display:grid;place-items:center}
+.btn.ghost{background:transparent;color:var(--er);border:1px solid #E5BBB6}
+.banner{display:flex;gap:9px;align-items:center;border:1px solid var(--hair);border-left:2px solid var(--ok);background:var(--okb);padding:9px 10px;margin-top:10px;font-size:11px;line-height:1.4;color:var(--ok);border-radius:2px}
+.temphead{display:flex;align-items:baseline;justify-content:space-between;padding:12px 0 2px}
+.temphead .lb{font-size:13px}
+.temphead .vl{font:600 11px/1 Consolas,monospace;color:var(--ac)}
+.slider{position:relative;height:20px;display:flex;align-items:center;margin-top:4px}
+.track{height:2px;background:var(--hair);flex:1;position:relative}
+.fill{position:absolute;left:0;top:0;height:2px;background:var(--ac);width:35%}
+.knob{position:absolute;left:35%;top:-5px;width:12px;height:12px;background:var(--ac);margin-left:-6px;border-radius:1px}
+.scale{display:flex;justify-content:space-between;font:700 8px/1 Consolas,monospace;letter-spacing:.12em;color:var(--mut);padding-bottom:12px}
+.seg{display:flex;border:1px solid var(--hair);border-radius:2px;overflow:hidden;margin:7px 0 14px}
+.seg div{flex:1;height:30px;display:grid;place-items:center;font:700 8px/1 Consolas,monospace;letter-spacing:.12em;color:var(--mut);border-right:1px solid var(--hair)}
+.seg div:last-child{border-right:0}
+.seg .on{background:var(--ac);color:#fff}
+.tgl{width:34px;height:18px;border:1px solid var(--ac);background:var(--ac);position:relative;border-radius:2px;flex:none}
+.tgl:after{content:"";position:absolute;width:12px;height:12px;background:#fff;top:2px;right:2px}
+.tgl.off{background:transparent;border-color:#C3C9D3}
+.tgl.off:after{left:2px;right:auto;background:#C3C9D3}
+.note{font-size:11px;line-height:1.65;color:var(--mut);padding:13px 0 14px}
+.foot{font:500 8px/1 Consolas,monospace;letter-spacing:.16em;color:#A6ADBA;text-align:center;padding:14px 0 22px}
+.hrow{display:flex;align-items:center;gap:10px;padding:12px 0 12px 11px;border-bottom:1px solid var(--hair);position:relative}
+.hrow:first-of-type{border-top:1px solid var(--hair)}
+.hrow.on:before{content:"";position:absolute;left:0;top:-1px;bottom:-1px;width:2px;background:var(--ac)}
+.hrow .k{flex:1;min-width:0}
+.hrow .tt{font-size:13px;line-height:1.3;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow .mm{font:500 8.5px/1 Consolas,monospace;letter-spacing:.09em;color:var(--mut);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow .del{width:26px;height:26px;border:1px solid var(--hair);background:var(--sf);display:grid;place-items:center;color:var(--mut);flex:none;border-radius:2px}
+.count{font:600 10px/1 Consolas,monospace;color:var(--mut)}
+@media (max-width:900px){
+  body:not(.full){background:var(--bg)}
+  body:not(.full) .board{flex-direction:column;gap:0;padding:0}
+  body:not(.full) .col{gap:0;width:100%}
+  body:not(.full) .cap{display:none}
+  body:not(.full) .stage{zoom:1;width:100%;border:0;border-bottom:1px solid var(--hair)}
+}
+</style>
+</head>
+<body>
+<div class="board">
+
+<!-- 01 CHAT KOSONG -->
+<div class="col">
+  <div class="cap">01 · Chat kosong</div>
+  <div class="stage">
+    <div class="sbar"><span>9:41</span><span class="r"><span>5G</span><span class="bars"><i></i><i></i><i></i></span></span></div>
+    <div class="hdr">
+      <div class="brand"><div class="sq"></div><b>AI&nbsp;CHAT</b></div>
+      <div class="sp"></div>
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.5"/></svg></div>
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 5h11M2.5 11h11"/><rect x="9.6" y="3.6" width="2.8" height="2.8" fill="#F7F8FA"/><rect x="4.1" y="9.6" width="2.8" height="2.8" fill="#F7F8FA"/></svg></div>
+    </div>
+    <div class="hsub">
+      <span class="m" style="display:flex;align-items:center;gap:7px"><span class="sq" style="width:5px;height:5px"></span>DeepSeek · deepseek-chat</span>
+      <span class="a">GANTI ▾</span>
+    </div>
+    <div class="body flexed">
+      <div class="hello serif">Halo, Damar.</div>
+      <div class="sub">Tanya apa saja. Kuncinya milikmu, riwayatnya tinggal di perangkat ini.</div>
+
+      <div class="notice">
+        <div class="k">
+          <b>BELUM ADA API KEY</b>
+          <span>DeepSeek butuh key sebelum bisa menjawab.</span>
+        </div>
+        <div class="go">ATUR →</div>
+      </div>
+
+      <div class="secrow"><span class="micro">Mulai</span><span class="rule"></span></div>
+      <button class="sug"><span class="n">01</span><span class="t">Jelaskan cara kerja streaming jawaban AI</span><span class="ar">↗</span></button>
+      <button class="sug"><span class="n">02</span><span class="t">Contoh kode JavaScript untuk menghitung kata</span><span class="ar">↗</span></button>
+      <button class="sug"><span class="n">03</span><span class="t">Draf email izin tidak masuk kerja</span><span class="ar">↗</span></button>
+      <button class="sug"><span class="n">04</span><span class="t">Lima ide konten untuk kedai kopi kecil</span><span class="ar">↗</span></button>
+      <div class="discl">JAWABAN AI BISA SALAH · PERIKSA SUMBER PENTING</div>
+    </div>
+    <div class="cmpz">
+      <div class="cmp">
+        <div class="ph">Tanya apa saja…</div>
+        <button class="snd"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 13V3.5M4 7l4-4 4 4"/></svg></button>
+      </div>
+      <div class="meta"><span>ENTER KIRIM</span><span>0 / 4000</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 02 PERCAKAPAN -->
+<div class="col">
+  <div class="cap">02 · Percakapan + markdown</div>
+  <div class="stage">
+    <div class="sbar"><span>9:41</span><span class="r"><span>5G</span><span class="bars"><i></i><i></i><i></i></span></span></div>
+    <div class="hdr">
+      <div class="brand"><div class="sq"></div><b>AI&nbsp;CHAT</b></div>
+      <div class="sp"></div>
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.5"/></svg></div>
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 5h11M2.5 11h11"/><rect x="9.6" y="3.6" width="2.8" height="2.8" fill="#F7F8FA"/><rect x="4.1" y="9.6" width="2.8" height="2.8" fill="#F7F8FA"/></svg></div>
+    </div>
+    <div class="hsub">
+      <span class="m" style="display:flex;align-items:center;gap:7px"><span class="sq" style="width:5px;height:5px"></span>DeepSeek · deepseek-chat</span>
+      <span class="a">GANTI ▾</span>
+    </div>
+    <div class="body">
+      <div class="dateband"><span class="micro">Hari ini</span><span class="rule"></span></div>
+      <div class="msg"><div class="ubub">Jelaskan cara kerja streaming token, singkat saja.</div></div>
+      <div class="msg">
+        <div class="ameta"><span class="sq"></span>DeepSeek · 14:02</div>
+        <div class="md">
+          <p>Provider tidak mengirim seluruh jawaban sekaligus. Ia mengirim potongan kecil lewat <code>text/event-stream</code>, lalu klien menempelkannya ke layar.</p>
+          <ul>
+            <li><strong>Satu request</strong> dengan <code>"stream": true</code>.</li>
+            <li>Tiap baris <code>data:</code> berisi satu delta.</li>
+            <li><code>[DONE]</code> menutup koneksi.</li>
+          </ul>
+          <div class="codeblk">
+            <div class="codehd"><span>JAVASCRIPT</span><span class="c">SALIN</span></div>
+            <pre>for await (const chunk of res.body) {
+  delta = JSON.parse(chunk).choices[0]
+  render(delta.message.content)
+}</pre>
+          </div>
+          <p>Efeknya terasa cepat karena teks muncul <em>selagi</em> model masih menulis.</p>
+        </div>
+        <div class="acts"><span class="b">SALIN</span><span>ULANGI</span></div>
+      </div>
+    </div>
+    <div class="cmpz">
+      <div class="cmp">
+        <div class="ph">Tanya lanjutan…</div>
+        <button class="snd stop"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button>
+      </div>
+      <div class="meta"><span>STREAMING · 312 TOKEN</span><span>■ STOP</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 03 PENGATURAN -->
+<div class="col sel">
+  <div class="cap">03 · Pengaturan (penuh)</div>
+  <div class="stage">
+    <div class="sbar"><span>9:41</span><span class="r"><span>5G</span><span class="bars"><i></i><i></i><i></i></span></span></div>
+    <div class="hdr">
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></div>
+      <div class="serif" style="font-size:19px;margin-left:2px">Pengaturan</div>
+      <div class="sp"></div>
+      <span class="count">v0.1.5</span>
+    </div>
+    <div class="body" style="padding-top:16px">
+      <div class="secrow" style="margin-top:0"><span class="micro">Provider</span><span class="rule"></span></div>
+      <button class="row on"><span class="radio on"></span><span class="lb">DeepSeek</span><span class="vl">deepseek</span></button>
+      <button class="row"><span class="radio"></span><span class="lb">OpenAI</span><span class="vl">openai</span></button>
+      <button class="row"><span class="radio"></span><span class="lb">Gemini</span><span class="vl">gemini</span></button>
+      <button class="row"><span class="radio"></span><span class="lb">Claude</span><span class="vl">claude</span></button>
+      <button class="row"><span class="radio"></span><span class="lb">Server sendiri</span><span class="vl">custom</span></button>
+      <div class="strip"><span class="d"></span>KEY AKTIF · DIENKRIPSI DI PERANGKAT</div>
+
+      <div class="secrow"><span class="micro">Koneksi</span><span class="rule"></span></div>
+      <button class="row"><span class="lb">Model</span><span class="vl">deepseek-chat</span><span class="ch">›</span></button>
+      <button class="row"><span class="lb">API key</span><span class="vl">sk-••••••9f2a</span><span class="ch">›</span></button>
+      <button class="row"><span class="lb">Base URL</span><span class="vl">api.deepseek.com/v1</span><span class="ch">›</span></button>
+      <div style="height:14px"></div>
+      <button class="btn">TES KONEKSI</button>
+      <div class="banner">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8.5l3.2 3L13 5"/></svg>
+        Terhubung · deepseek-chat merespons · 412 ms
+      </div>
+
+      <div class="secrow"><span class="micro">Gaya jawaban</span><span class="rule"></span></div>
+      <div class="temphead"><span class="lb">Temperature</span><span class="vl">0.7</span></div>
+      <div class="slider"><div class="track"><div class="fill"></div><div class="knob"></div></div></div>
+      <div class="scale"><span>AKURAT</span><span>SEIMBANG</span><span>KREATIF</span></div>
+      <button class="row"><span class="lb">System prompt</span><span class="vl">Asisten bahasa Indonesia</span><span class="ch">›</span></button>
+
+      <div class="secrow"><span class="micro">Aplikasi</span><span class="rule"></span></div>
+      <button class="row"><span class="lb">Nama kamu</span><span class="vl">Damar</span><span class="ch">›</span></button>
+      <div class="row" style="border-bottom:1px solid var(--hair)">
+        <div style="flex:1"><div style="font-size:13px">Streaming jawaban</div><div style="font-size:10.5px;color:var(--mut);margin-top:3px">Muncul kata per kata.</div></div>
+        <div class="tgl"></div>
+      </div>
+      <div style="padding:12px 0 0"><div class="micro">Tema</div>
+        <div class="seg"><div>OTOMATIS</div><div class="on">TERANG</div><div>GELAP</div></div>
+      </div>
+      <button class="row" style="border-bottom:0"><span class="lb">Versi</span><span class="vl">0.1.5 · versionCode 6</span></button>
+
+      <div class="secrow"><span class="micro">Data</span><span class="rule"></span></div>
+      <button class="row"><span class="lb">Riwayat tersimpan</span><span class="vl">12 chat</span><span class="ch">›</span></button>
+      <div class="note">API key dienkripsi dengan AndroidKeyStore dan tidak pernah keluar dari perangkat ini. Menghapus data tidak bisa dibatalkan.</div>
+      <button class="btn ghost">HAPUS SEMUA DATA</button>
+      <div class="foot">COM.DAMAR.AICHAT · 0.1.5</div>
+    </div>
+  </div>
+</div>
+
+<!-- 04 RIWAYAT -->
+<div class="col">
+  <div class="cap">04 · Riwayat</div>
+  <div class="stage">
+    <div class="sbar"><span>9:41</span><span class="r"><span>5G</span><span class="bars"><i></i><i></i><i></i></span></span></div>
+    <div class="hdr">
+      <div class="ib"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></div>
+      <div class="serif" style="font-size:19px;margin-left:2px">Riwayat</div>
+      <div class="sp"></div>
+      <span class="count">12</span>
+    </div>
+    <div class="body" style="padding-top:14px">
+      <button class="btn" style="margin-bottom:18px">CHAT BARU +</button>
+      <div class="secrow" style="margin-top:0"><span class="micro">Terakhir</span><span class="rule"></span></div>
+      <div class="hrow on">
+        <div class="k"><div class="tt">Cara kerja streaming token</div><div class="mm">DEEPSEEK · DEEPSEEK-CHAT · 12 DES 14:02</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Kode JavaScript hitung kata</div><div class="mm">DEEPSEEK · DEEPSEEK-CHAT · 12 DES 13:20</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Draf email izin sakit</div><div class="mm">OPENAI · GPT-4O-MINI · 11 DES 20:41</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Ide konten kedai kopi</div><div class="mm">GEMINI · GEMINI-2.5-FLASH · 10 DES 09:12</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Ringkas dokumen rapat</div><div class="mm">CLAUDE · CLAUDE-SONNET-4-6 · 09 DES 16:35</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Regex validasi email</div><div class="mm">DEEPSEEK · DEEPSEEK-CHAT · 08 DES 11:04</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+      <div class="hrow">
+        <div class="k"><div class="tt">Resep kopi susu gula aren</div><div class="mm">OPENAI · GPT-4O · 07 DES 19:28</div></div>
+        <button class="del"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+<script>
+(function(){
+  if(location.hash!=='#settings') return;
+  document.body.classList.add('full');
+  var cols=document.querySelectorAll('.col');
+  cols.forEach(function(c){ if(!c.classList.contains('sel')) c.style.display='none'; });
+})();
+</script>
+</body>
+</html>

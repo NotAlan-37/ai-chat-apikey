@@ -7,20 +7,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -28,25 +29,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -57,41 +59,59 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun CircleIconButton(icon: ImageVector, desc: String, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(23.dp))
+fun CircleIconButton(
+    icon: ImageVector,
+    desc: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = ai().ink,
+    size: Dp = 40.dp
+) {
+    val p = ai()
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, contentDescription = desc,
+            tint = if (enabled) tint else p.muted.copy(alpha = 0.5f),
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
 @Composable
 fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
-    val scale by animateFloatAsState(if (enabled) 1f else 0.9f, tween(160), label = "sendScale")
-    val accent = MaterialTheme.colorScheme.primary
+    val p = ai()
+    val scale by animateFloatAsState(if (enabled || streaming) 1f else 0.92f, tween(150), label = "sendScale")
     val bg = when {
-        streaming -> MaterialTheme.colorScheme.onSurface
-        enabled -> accent
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        streaming -> p.ink
+        enabled -> p.accent
+        else -> p.fill2
     }
-    val fg = if (enabled || streaming) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(bg)
-            .clickable(
-                interactionSource = source, indication = null,
-                enabled = enabled, role = Role.Button, onClick = onClick
-            ),
+        Modifier
+            .size(36.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(enabled = enabled || streaming, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Crossfade(targetState = streaming, animationSpec = tween(180), label = "sendIcon") { isStop ->
+        Crossfade(targetState = streaming, animationSpec = tween(160), label = "sendIcon") { stop ->
             Icon(
-                if (isStop) Icons.Filled.Close else Icons.Filled.Send,
-                contentDescription = if (isStop) "Hentikan jawaban" else "Kirim pesan",
-                tint = fg,
-                modifier = Modifier.size(20.dp)
+                if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                contentDescription = if (stop) "Hentikan jawaban" else "Kirim pesan",
+                tint = if (enabled || streaming) Color.White else p.muted,
+                modifier = Modifier.size(if (stop) 15.dp else 19.dp)
             )
         }
     }
@@ -99,131 +119,130 @@ fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun TypingDots() {
-    val accent = MaterialTheme.colorScheme.primary
-    val transition = rememberInfiniteTransition(label = "typing")
-    val a1 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "d1")
-    val a2 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520, delayMillis = 170), RepeatMode.Reverse), label = "d2")
-    val a3 by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520, delayMillis = 340), RepeatMode.Reverse), label = "d3")
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(a1, a2, a3).forEach { a ->
-            Box(
-                Modifier.size(8.dp)
-                    .background(accent.copy(alpha = 0.35f + 0.65f * a), CircleShape)
-            )
-        }
+    val p = ai()
+    val t = rememberInfiniteTransition(label = "typing")
+    val a1 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "d1")
+    val a2 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520, delayMillis = 160), RepeatMode.Reverse), label = "d2")
+    val a3 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520, delayMillis = 320), RepeatMode.Reverse), label = "d3")
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).graphicsLayer { alpha = a1; translationY = -3f * a1 }.background(p.accent, CircleShape))
+        Box(Modifier.size(6.dp).graphicsLayer { alpha = a2; translationY = -3f * a2 }.background(p.accent, CircleShape))
+        Box(Modifier.size(6.dp).graphicsLayer { alpha = a3; translationY = -3f * a3 }.background(p.accent, CircleShape))
     }
 }
 
 @Composable
-fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
-    val bg = MaterialTheme.colorScheme.surface
-    val ink = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.background(bg)) {
-        Surface(color = bg) {
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali", tint = ink, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.width(2.dp))
-                } else {
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title, color = ink, fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = if (subtitle == null) 10.dp else 2.dp)
-                    )
-                    if (subtitle != null) {
-                        Text(
-                            subtitle, color = muted, fontSize = 12.5.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                }
-                actions()
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)))
-    }
-}
-
-@Composable
-fun GroupCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(22.dp),
-        modifier = modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f), RoundedCornerShape(22.dp))
-    ) {
-        Column { content() }
-    }
-}
-
-@Composable
-fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    val p = ai()
     Text(
         text.uppercase(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        modifier = modifier.padding(start = 6.dp, bottom = 9.dp)
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.9.sp,
+        color = p.muted,
+        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp)
     )
 }
 
-/** Baris navigasi di dalam kartu: judul, nilai ringkas, chevron. */
+@Composable
+fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val p = ai()
+    Surface(
+        color = p.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, p.hair),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(content = content)
+    }
+}
+
 @Composable
 fun NavRow(
     title: String,
+    subtitle: String? = null,
     value: String? = null,
-    label: String? = null,
-    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    showChevron: Boolean = true,
+    showDivider: Boolean = false,
     danger: Boolean = false,
-    showDivider: Boolean = true,
-    onClick: () -> Unit
+    valueColor: Color? = null,
+    trailing: (@Composable () -> Unit)? = null
 ) {
-    val ink = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val interaction = remember { MutableInteractionSource() }
+    val p = ai()
     Column {
         Row(
-            Modifier.fillMaxWidth()
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = if (danger) ink else muted, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(14.dp))
-            }
             Column(Modifier.weight(1f)) {
-                Text(title, color = ink, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (label != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(label, color = muted, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    color = if (danger) p.err else p.ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (value != null) {
-                Spacer(Modifier.width(12.dp))
                 Text(
-                    value, color = muted, fontSize = 14.sp,
+                    value, fontSize = 13.5.sp, color = valueColor ?: p.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 170.dp)
+                    modifier = Modifier.widthIn(max = 175.dp).padding(start = 12.dp)
                 )
             }
+            if (trailing != null) trailing()
+            if (onClick != null && showChevron) {
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.muted.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
+            }
         }
-        if (showDivider) {
-            Box(
-                Modifier.fillMaxWidth().padding(start = if (icon != null) 50.dp else 16.dp)
-                    .height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onCheckedChange: (Boolean) -> Unit, showDivider: Boolean = false) {
+    val p = ai()
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.ink)
+                if (subtitle != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, color = p.muted)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = p.accent,
+                    uncheckedThumbColor = p.surface,
+                    uncheckedTrackColor = p.fill2,
+                    uncheckedBorderColor = p.fill2
+                )
             )
         }
+        if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
+    }
+}
+
+@Composable
+fun DestructiveRow(text: String, onClick: () -> Unit) {
+    val p = ai()
+    Box(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 15.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.err)
     }
 }
 
@@ -235,64 +254,63 @@ fun AiTextField(
     placeholder: String = "",
     singleLine: Boolean = true,
     minLines: Int = 1,
-    maxLines: Int = if (singleLine) 1 else 8,
+    maxLines: Int = if (singleLine) 1 else 6,
     secret: Boolean = false,
     reveal: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
-    imeAction: ImeAction = ImeAction.Done,
-    trailing: @Composable (() -> Unit)? = null
+    imeAction: ImeAction = ImeAction.Default,
+    onSend: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
 ) {
+    val p = ai()
     val focus = LocalFocusManager.current
+    val colors = TextFieldDefaults.colors(
+        focusedContainerColor = p.fill,
+        unfocusedContainerColor = p.fill,
+        disabledContainerColor = p.fill,
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
+        disabledIndicatorColor = Color.Transparent,
+        cursorColor = p.accent,
+        focusedTextColor = p.ink,
+        unfocusedTextColor = p.ink
+    )
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        placeholder = { Text(placeholder, color = p.muted, fontSize = 15.sp) },
+        textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = p.ink),
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
-        textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface),
-        placeholder = {
-            if (placeholder.isNotEmpty()) {
-                Text(placeholder, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
-            }
-        },
+        shape = RoundedCornerShape(14.dp),
+        colors = colors,
         visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-        trailingIcon = trailing,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-            unfocusedIndicatorColor = TransactionColors.transparent,
-            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-        )
+        keyboardActions = KeyboardActions(
+            onDone = { focus.clearFocus() },
+            onSend = { onSend?.invoke() }
+        ),
+        trailingIcon = trailing
     )
-}
-
-object TransactionColors {
-    val transparent = Color.Transparent
 }
 
 @Composable
 fun PillChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    val interaction = remember { MutableInteractionSource() }
-    Surface(
-        color = if (selected) accent else MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(50),
-        modifier = Modifier
+    val p = ai()
+    Box(
+        Modifier
             .clip(RoundedCornerShape(50))
-            .clickable(interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onClick)
+            .background(if (selected) p.accent else p.fill)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
         Text(
             text,
             fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else p.ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -301,16 +319,40 @@ fun PillChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun StatusPill(text: String, ok: Boolean) {
-    Surface(
-        color = if (ok) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(50)
+    val p = ai()
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(if (ok) p.okBg else p.fill).padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Text(
-            text,
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        )
+        Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (ok) p.ok else p.muted)
     }
+}
+
+@Composable
+fun ActionText(text: String, onClick: () -> Unit) {
+    val p = ai()
+    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)) {
+        Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.muted)
+    }
+}
+
+@Composable
+fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable RowScope.() -> Unit = {}) {
+    val p = ai()
+    Column(Modifier.fillMaxWidth().background(p.bg)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircleIconButton(Icons.Rounded.ArrowBack, "Kembali", onClick = onBack)
+            Spacer(Modifier.width(2.dp))
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = p.ink, modifier = Modifier.weight(1f))
+            trailing()
+        }
+    }
+}
+
+fun maskKey(k: String): String = when {
+    k.isBlank() -> ""
+    k.length <= 8 -> "••••••"
+    else -> k.take(4) + "••••••" + k.takeLast(4)
 }

@@ -44,6 +44,7 @@ fun AiApp(store: Store) {
         ) { scr ->
             when (scr) {
                 "settings" -> SettingsScreen(vm)
+                "history" -> HistoryScreen(vm)
                 else -> ChatScreen(vm)
             }
         }
