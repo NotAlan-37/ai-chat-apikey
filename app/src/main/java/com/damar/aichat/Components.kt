@@ -2,11 +2,14 @@ package com.damar.aichat
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.LinearEasing\nimport androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween\nimport kotlin.math.PI\nimport kotlin.math.sin
+import androidx.compose.animation.core.tween
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
