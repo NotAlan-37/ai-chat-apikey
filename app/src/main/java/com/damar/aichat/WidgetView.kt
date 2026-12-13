@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
@@ -40,7 +41,31 @@ import androidx.compose.ui.unit.sp
 
 private const val EX = '\u0001'
 
-class DilCtx(val p: AiPalette, val vars: SnapshotStateMap<String, DilVal>)
+class DilCtx(
+    val p: AiPalette,
+    val vars: SnapshotStateMap<String, DilVal>,
+    val ink: Color = p.ink,
+    val muted: Color = p.muted,
+    val hair: Color = p.hair,
+    val track: Color = p.fill2,
+    val bg: Color = p.surface,
+    val codeBg: Color = p.fill
+) {
+    /** Konteks anak: teks otomatis terang di atas latar gelap. */
+    fun on(next: Color?): DilCtx {
+        if (next == null) return this
+        val dark = next.luminance() < 0.45f
+        return if (dark) DilCtx(
+            p, vars,
+            ink = Color(0xFFF2F3F6),
+            muted = Color(0xFF9AA0AC),
+            hair = Color(0x33FFFFFF),
+            track = Color(0x24FFFFFF),
+            bg = next,
+            codeBg = Color(0x1FFFFFFF)
+        ) else DilCtx(p, vars, p.ink, p.muted, p.hair, p.fill2, next, p.fill)
+    }
+}
 
 private fun isExpr(raw: String?): Boolean = raw != null && raw.isNotEmpty() && raw[0] == EX
 
@@ -92,6 +117,11 @@ private fun dilColor(name: String?, p: AiPalette, bg: Boolean): Color? {
         "surface-secondary" -> p.fill
         "surface-tertiary" -> p.fill2
         "background" -> p.bg
+        "dark" -> Color(0xFF0F1115)
+        "light" -> Color.White
+        "card", "panel" -> p.surface
+        "soft", "subtle" -> p.fill
+        "inverse" -> p.ink
         "white" -> Color.White
         "black" -> Color.Black
         "transparent", "none" -> Color.Transparent
@@ -176,13 +206,14 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
             val shape = RoundedCornerShape(r)
             var m = modifier.then(sizeModifier(el, ctx)).clip(shape)
             if (bg != null) m = m.background(bg)
-            if (el.attrs.containsKey("border")) m = m.border(1.dp, p.hair, shape)
+            val c2 = ctx.on(bg)
+            if (el.attrs.containsKey("border")) m = m.border(1.dp, c2.hair, shape)
             m = m.padding(pad)
             Column(
                 m,
                 verticalArrangement = if (gap > 0.dp) Arrangement.spacedBy(gap) else Arrangement.Top
             ) {
-                for (k in el.kids) DilNodeView(k, ctx)
+                for (k in el.kids) DilNodeView(k, c2)
             }
         }
 
@@ -256,11 +287,11 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 else -> 19.sp
             }
             Text(
-                inlineAnnotated(dilText(el.kids, ctx), p.fill, p.ink),
+                inlineAnnotated(dilText(el.kids, ctx), ctx.codeBg, ctx.ink),
                 fontSize = size,
                 lineHeight = size * 1.25f,
                 fontWeight = FontWeight.Bold,
-                color = dilColor(strAttr(el, "color", ctx), p, false) ?: p.ink
+                color = dilColor(strAttr(el, "color", ctx), p, false) ?: ctx.ink
             )
         }
 
@@ -279,17 +310,17 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 else -> FontWeight.Normal
             }
             Text(
-                inlineAnnotated(dilText(el.kids, ctx), p.fill, p.ink),
+                inlineAnnotated(dilText(el.kids, ctx), ctx.codeBg, ctx.ink),
                 fontSize = size,
                 lineHeight = size * 1.45f,
                 fontWeight = weight,
-                color = dilColor(strAttr(el, "color", ctx), p, false) ?: p.ink
+                color = dilColor(strAttr(el, "color", ctx), p, false) ?: ctx.ink
             )
         }
 
         "badge", "pill", "chip" -> {
             val cName = strAttr(el, "color", ctx)
-            val bg = dilColor(cName, p, true) ?: p.fill
+            val bg = dilColor(cName, p, true) ?: ctx.codeBg
             val fg = dilColor(cName, p, false) ?: p.ink2
             Box(
                 Modifier.clip(RoundedCornerShape(100.dp)).background(bg)
@@ -310,11 +341,11 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 onClick = { runHandler(el, "onClick", ctx, null) },
                 shape = RoundedCornerShape(100.dp),
                 colors = if (primary) {
-                    ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.bg)
+                    ButtonDefaults.buttonColors(containerColor = ctx.ink, contentColor = ctx.bg)
                 } else {
-                    ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = p.ink)
+                    ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = ctx.ink)
                 },
-                border = if (primary) null else BorderStroke(1.dp, p.hair),
+                border = if (primary) null else BorderStroke(1.dp, ctx.hair),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
@@ -329,9 +360,9 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    inlineAnnotated(dilText(el.kids, ctx), p.fill, p.ink),
+                    inlineAnnotated(dilText(el.kids, ctx), ctx.codeBg, ctx.ink),
                     fontSize = 14.5.sp,
-                    color = p.ink,
+                    color = ctx.ink,
                     textDecoration = if (flagAttr(el, "lineThrough", ctx)) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -339,9 +370,9 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                     checked = checked,
                     onCheckedChange = { runHandler(el, "onChange", ctx, DilVal.Bool(it)) },
                     colors = CheckboxDefaults.colors(
-                        checkedColor = p.ink,
-                        checkmarkColor = p.bg,
-                        uncheckedColor = p.muted
+                        checkedColor = ctx.ink,
+                        checkmarkColor = ctx.bg,
+                        uncheckedColor = ctx.muted
                     )
                 )
             }
@@ -362,15 +393,15 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 },
                 valueRange = min..(if (max <= min) min + 1f else max),
                 colors = SliderDefaults.colors(
-                    thumbColor = p.ink,
-                    activeTrackColor = p.ink,
-                    inactiveTrackColor = p.fill2
+                    thumbColor = ctx.ink,
+                    activeTrackColor = ctx.ink,
+                    inactiveTrackColor = ctx.track
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        "divider", "hr" -> HorizontalDivider(color = p.hair, modifier = Modifier.padding(vertical = 2.dp))
+        "divider", "hr" -> HorizontalDivider(color = ctx.hair, modifier = Modifier.padding(vertical = 2.dp))
 
         "spacer" -> Spacer(Modifier.height(if (gap > 0.dp) gap else (numAttr(el, "height", 2f, ctx) * 4f).dp))
 

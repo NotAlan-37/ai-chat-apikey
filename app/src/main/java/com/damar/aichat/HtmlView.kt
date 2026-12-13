@@ -2,6 +2,7 @@ package com.damar.aichat
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AColor
+import android.view.MotionEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -33,11 +34,27 @@ fun wrapHtml(html: String, dark: Boolean): String {
         "pre,code{font-family:monospace;font-size:13px;white-space:pre-wrap;word-break:break-word}" +
         "a{color:#2F6BF6}h1,h2,h3{line-height:1.25}</style>"
     val head = headRe.find(html)
-    if (head != null) return html.replaceRange(head.range, head.value + meta)
-    val root = htmlRe.find(html)
-    if (root != null) return html.replaceRange(root.range, root.value + "<head>" + meta + "</head>")
-    return "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
+    val out = when {
+        head != null -> html.replaceRange(head.range, head.value + meta)
+        htmlRe.find(html) != null -> {
+            val root = htmlRe.find(html)!!
+            html.replaceRange(root.range, root.value + "<head>" + meta + "</head>")
+        }
+        else -> "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
+    }
+    // halaman buatan AI sering memakai 100vh/overflow:hidden sehingga terpotong
+    return if (out.contains("</head>", ignoreCase = true)) {
+        out.replace(closeHeadRe, fitCss + "</head>")
+    } else {
+        out + fitCss
+    }
 }
+
+private val closeHeadRe = Regex("</head>", RegexOption.IGNORE_CASE)
+
+private const val fitCss = "<style>html,body{height:auto!important;min-height:0!important;" +
+    "max-height:none!important;overflow:visible!important}body{position:static!important}" +
+    "body>*{max-height:none!important}</style>"
 
 private val heightJs =
     "(function(){var b=document.body?document.body.scrollHeight:0;" +
@@ -46,7 +63,7 @@ private val heightJs =
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 560, fill: Boolean = false) {
+fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 1200, fill: Boolean = false) {
     var heightDp by remember(fill) { mutableStateOf(if (fill) 0 else 140) }
     val bgColor = if (dark) 0xFF0B0C0F.toInt() else 0xFFFFFFFF.toInt()
     AndroidView(
@@ -62,6 +79,13 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
                 isVerticalScrollBarEnabled = false
+                setOnTouchListener { v, ev ->
+                    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                        val canScroll = v.canScrollVertically(-1) || v.canScrollVertically(1)
+                        v.parent?.requestDisallowInterceptTouchEvent(canScroll)
+                    }
+                    false
+                }
                 setBackgroundColor(bgColor)
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -73,12 +97,14 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
 
                     override fun onPageFinished(view: WebView, url: String) {
                         var best = 0
-                        for (delay in longArrayOf(120L, 500L, 1200L, 2200L)) {
+                        for (delay in longArrayOf(120L, 400L, 900L, 1600L, 2600L, 3800L)) {
                             view.postDelayed({
+                                val byApi = view.contentHeight.toFloat()
                                 view.evaluateJavascript(heightJs) { value ->
                                     val px = value?.trim()?.trim('"')?.toFloatOrNull() ?: 0f
-                                    if (px > 0f) {
-                                        val dp = (px / view.resources.displayMetrics.density).toInt() + 6
+                                    val css = maxOf(byApi, px / view.resources.displayMetrics.density)
+                                    if (css > 0f) {
+                                        val dp = css.toInt() + 8
                                         if (dp > best) {
                                             best = dp
                                             heightDp = dp.coerceIn(72, maxHeightDp)
