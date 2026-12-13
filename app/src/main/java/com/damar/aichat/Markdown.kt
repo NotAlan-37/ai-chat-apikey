@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,19 +20,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
@@ -55,11 +63,14 @@ fun MessageItem(
     isStreamingLast: Boolean,
     showRegen: Boolean,
     onRegen: () -> Unit,
+    onEdit: () -> Unit = {},
+    onRevert: () -> Unit = {},
+    onRegenerateAt: () -> Unit = {},
     onOpenArtifact: (Piece, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = ai()
-    val providerName = Providers.byId(msg.providerId.ifBlank { state.providerId }).name
+    val providerName = state.providerName(msg.providerId.ifBlank { state.providerId })
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -67,11 +78,15 @@ fun MessageItem(
         "user" -> {
             val shown = if (msg.atts.isEmpty()) msg.content else msg.content.split("\n")
                 .filterNot { it.trim().startsWith("\uD83D\uDCCE") }.joinToString("\n").trim()
+            var menu by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().then(modifier), horizontalArrangement = Arrangement.End) {
+                Box {
                 Surface(
                     color = p.bubble,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
-                    modifier = Modifier.widthIn(max = 320.dp)
+                    modifier = Modifier.widthIn(max = 320.dp).pointerInput(msg.id) {
+                        detectTapGestures(onLongPress = { menu = true })
+                    }
                 ) {
                     Column(Modifier.padding(if (shown.isBlank()) 7.dp else 8.dp)) {
                         for (att in msg.atts) {
@@ -103,6 +118,16 @@ fun MessageItem(
                         }
                     }
                 }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    MenuRow("Salin") {
+                        clipboard.setText(AnnotatedString(msg.content))
+                        Toast.makeText(context, "Pesan disalin", Toast.LENGTH_SHORT).show()
+                        menu = false
+                    }
+                    MenuRow("Edit") { menu = false; onEdit() }
+                    MenuRow("Kembalikan ke sini") { menu = false; onRevert() }
+                }
+                }
             }
         }
         "error" -> {
@@ -131,6 +156,28 @@ fun MessageItem(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(providerName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.weight(1f))
+                    if (msg.genMs > 0 && !isStreamingLast) {
+                        Text(metricLabel(msg), fontSize = 10.5.sp, color = p.muted)
+                        Spacer(Modifier.width(2.dp))
+                    }
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        Box(
+                            Modifier.size(26.dp).clip(CircleShape).clickable { menu = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Menu jawaban", tint = p.muted, modifier = Modifier.size(17.dp))
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            MenuRow("Salin") {
+                                clipboard.setText(AnnotatedString(msg.content))
+                                Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
+                                menu = false
+                            }
+                            if (showRegen) MenuRow("Ulangi") { menu = false; onRegen() }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(9.dp))
                 if (state.showReasoning && msg.reasoning.isNotBlank()) {
@@ -144,16 +191,6 @@ fun MessageItem(
                         for (piece in splitPieces(msg.content)) {
                             PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
                         }
-                    }
-                }
-                if (msg.content.isNotBlank() && !isStreamingLast) {
-                    Spacer(Modifier.height(2.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ActionText("Salin") {
-                            clipboard.setText(AnnotatedString(msg.content))
-                            Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
-                        }
-                        if (showRegen) ActionText("Ulangi", onRegen)
                     }
                 }
             }
@@ -460,4 +497,21 @@ fun CodeBlock(code: String, lang: String) {
             )
         }
     }
+}
+
+@Composable
+private fun MenuRow(label: String, onClick: () -> Unit) {
+    val p = ai()
+    DropdownMenuItem(
+        text = { Text(label, fontSize = 14.sp, color = p.ink) },
+        onClick = onClick
+    )
+}
+
+private fun metricLabel(msg: Msg): String {
+    val secs = msg.genMs / 1000.0
+    if (secs <= 0.05) return ""
+    val loc = java.util.Locale.US
+    if (msg.tokens > 0) return String.format(loc, "%.0f t/s · %.1f dtk", msg.tokens / secs, secs)
+    return String.format(loc, "%.1f dtk", secs)
 }

@@ -39,7 +39,7 @@ fun AiApp(store: Store) {
         SyncSystemBars(dark)
         when (vm.screen) {
             "settings" -> SettingsScreen(vm)
-            "history" -> HistoryScreen(vm)
+            "providers" -> ProvidersScreen(vm)
             else -> ChatScreen(vm)
         }
     }
