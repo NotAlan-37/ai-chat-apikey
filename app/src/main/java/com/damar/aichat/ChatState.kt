@@ -260,7 +260,12 @@ class ChatState(val store: Store) : ViewModel() {
     }
 
     private fun buildSystem(): String {
-        val sb = StringBuilder(systemPrompt)
+        val sb = StringBuilder(
+            "Kamu TIDAK punya akses ke berkas, folder, kamera, atau internet di perangkat pengguna. " +
+                "Jangan pernah mengaku bisa membuka atau membaca folder perangkat; " +
+                "pengguna hanya bisa melampirkan berkas lewat tombol +.\n\n"
+        )
+        sb.append(systemPrompt)
         val caps = capabilityInstructions()
         if (caps.isNotBlank()) sb.append("\n\n").append(caps)
         val p = provider()
@@ -380,7 +385,11 @@ class ChatState(val store: Store) : ViewModel() {
                         val finalContent = contentBuf.toString()
                         if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
                         if (finalContent.isBlank() && reasoningBuf.isBlank()) {
-                            messages.removeAt(idx)
+                            messages[idx] = Msg(
+                                role = "error",
+                                content = "Provider tidak mengirim jawaban. Coba lagi, atau ganti model.",
+                                providerId = activeProvider
+                            )
                         } else {
                             messages[idx] = messages[idx].copy(
                                 content = finalContent,

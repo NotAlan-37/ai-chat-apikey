@@ -207,6 +207,7 @@ object ApiClient {
                     return@Thread
                 }
                 var gotText = false
+                val raw = StringBuilder()
                 reader.use { r ->
                     while (true) {
                         val line = r.readLine() ?: break
@@ -215,6 +216,7 @@ object ApiClient {
                         val data = line.substring(5).trim()
                         if (data == "[DONE]") break
                         if (data.isEmpty()) continue
+                        if (raw.length < 40000) raw.append(data).append('\n')
                         val d = parseDelta(data, anthropic)
                         if (d.reasoning != null) onReasoning(d.reasoning)
                         if (d.text != null) {
@@ -223,8 +225,23 @@ object ApiClient {
                         }
                     }
                 }
-                if (!handle.stopped) onDone()
-                if (!gotText) { /* provider menutup tanpa teks: biarkan kosong */ }
+                if (!handle.stopped) {
+                    if (!gotText) {
+                        val rescued = salvage(raw.toString())
+                        if (!rescued.isNullOrBlank()) {
+                            onToken(rescued)
+                            onDone()
+                        } else {
+                            val snip = raw.toString().replace("\n", " ").take(160)
+                            onError(
+                                "Provider tidak mengirim teks" +
+                                    (if (snip.isBlank()) ". Coba lagi atau ganti model." else ". Cuplikan balasan: " + snip)
+                            )
+                        }
+                    } else {
+                        onDone()
+                    }
+                }
             } catch (e: Exception) {
                 if (!handle.stopped) {
                     onError("Gagal terhubung: " + (e.message ?: "jaringan bermasalah") + ". Periksa internet dan Base URL.")
@@ -331,6 +348,32 @@ object ApiClient {
         val r = msg?.optString("reasoning_content", "") ?: ""
         if (r.isBlank()) null else r
     }.getOrNull()
+
+    /** Ambil teks dari balasan yang formatnya tidak dikenal (gateway custom). */
+    private fun salvage(raw: String): String? {
+        if (raw.isBlank()) return null
+        val sb = StringBuilder()
+        for (ln in raw.split('\n')) {
+            val o = runCatching { JSONObject(ln.trim()) }.getOrNull() ?: continue
+            collectText(o, sb)
+        }
+        val out = sb.toString().trim()
+        return if (out.isEmpty()) null else out
+    }
+
+    private fun collectText(o: JSONObject, sb: StringBuilder) {
+        for (k in o.keys()) {
+            if (k != "content" && k != "text" && k != "output_text" && k != "response" && k != "delta") continue
+            when (val v = o.opt(k)) {
+                is String -> if (v.isNotBlank()) sb.append(v)
+                is JSONObject -> collectText(v, sb)
+                is JSONArray -> for (i in 0 until v.length()) {
+                    val e = v.opt(i)
+                    if (e is String) sb.append(e) else if (e is JSONObject) collectText(e, sb)
+                }
+            }
+        }
+    }
 
     private fun plainError(body: String): String {
         val msg = runCatching {

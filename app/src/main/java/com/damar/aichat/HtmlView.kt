@@ -39,10 +39,16 @@ fun wrapHtml(html: String, dark: Boolean): String {
     return "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
 }
 
+private val heightJs =
+    "(function(){var b=document.body?document.body.scrollHeight:0;" +
+        "var d=document.documentElement?document.documentElement.scrollHeight:0;" +
+        "return Math.max(b,d);})()"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 380, fill: Boolean = false) {
-    var heightDp by remember(html, fill) { mutableStateOf(if (fill) 0 else 180) }
+fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 560, fill: Boolean = false) {
+    var heightDp by remember(fill) { mutableStateOf(if (fill) 0 else 140) }
+    val bgColor = if (dark) 0xFF0B0C0F.toInt() else 0xFFFFFFFF.toInt()
     AndroidView(
         modifier = modifier.then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(heightDp.dp)),
         factory = { ctx ->
@@ -56,7 +62,7 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
                 isVerticalScrollBarEnabled = false
-                setBackgroundColor(AColor.TRANSPARENT)
+                setBackgroundColor(bgColor)
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val u = request.url.toString()
@@ -66,22 +72,31 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
-                        view.postDelayed({
-                            view.evaluateJavascript(
-                                "(function(){var b=document.body?document.body.scrollHeight:0;" +
-                                    "var d=document.documentElement?document.documentElement.scrollHeight:0;" +
-                                    "return Math.max(b,d);})()"
-                            ) { value ->
-                                val px = value?.trim()?.trim('"')?.toFloatOrNull() ?: 0f
-                                if (px > 0f) {
-                                    val dp = (px / view.resources.displayMetrics.density).toInt() + 4
-                                    heightDp = dp.coerceIn(72, maxHeightDp)
+                        var best = 0
+                        for (delay in longArrayOf(120L, 500L, 1200L, 2200L)) {
+                            view.postDelayed({
+                                view.evaluateJavascript(heightJs) { value ->
+                                    val px = value?.trim()?.trim('"')?.toFloatOrNull() ?: 0f
+                                    if (px > 0f) {
+                                        val dp = (px / view.resources.displayMetrics.density).toInt() + 6
+                                        if (dp > best) {
+                                            best = dp
+                                            heightDp = dp.coerceIn(72, maxHeightDp)
+                                        }
+                                    }
                                 }
-                            }
-                        }, 200)
+                            }, delay)
+                        }
                     }
                 }
-                loadDataWithBaseURL(null, wrapHtml(html, dark), "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            val stamp = dark.toString() + html
+            if (view.tag != stamp) {
+                view.tag = stamp
+                view.setBackgroundColor(bgColor)
+                view.loadDataWithBaseURL(null, wrapHtml(html, dark), "text/html", "utf-8", null)
             }
         }
     )
