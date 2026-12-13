@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -36,6 +38,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -190,7 +194,7 @@ fun HtmlCanvasCard(piece: Piece, onOpen: () -> Unit, modifier: Modifier = Modifi
         } else if (showCode) {
             Box(Modifier.padding(12.dp)) { CodeBlock(piece.body, "html") }
         } else {
-            HtmlView(piece.body, p.dark, maxHeightDp = 1200)
+            HtmlView(piece.body, p.dark, ratio = 0.75f)
         }
     }
 }
@@ -206,72 +210,53 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
             Toast.makeText(ctx, "Disimpan", Toast.LENGTH_SHORT).show()
         }
     }
-    val doc = if (!piece.closed) null else remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    var lastDoc by remember(piece.index) { mutableStateOf<DilDoc?>(null) }
+    val parsed = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    if (parsed != null && parsed.roots.isNotEmpty()) lastDoc = parsed
+    val doc = parsed ?: lastDoc
     val live = doc?.interactive == true
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier.fillMaxWidth().clip(shape).background(p.surface)
-            .border(1.dp, p.accent.copy(alpha = 0.25f), shape)
+            .border(1.dp, p.accent.copy(alpha = 0.22f), shape)
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 9.dp, bottom = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(p.accent),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("\u25C8", fontSize = 15.sp, color = Color.White)
-            }
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    piece.title.ifBlank { "Widget" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                    color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Widget DIL", fontSize = 10.5.sp, color = p.muted)
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50))
-                            .background(if (live) p.okBg else p.fill)
-                            .padding(horizontal = 7.dp, vertical = 1.5.dp)
-                    ) {
-                        Text(
-                            if (live) "interaktif" else "statis",
-                            fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (live) p.ok else p.muted
-                        )
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = p.hair)
         when {
-            !piece.closed -> WritingAnimation("Menyusun widget")
             showCode -> WidgetSource(piece)
             doc == null || doc.roots.isEmpty() -> Column(Modifier.padding(14.dp)) {
                 Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
                 Spacer(Modifier.height(3.dp))
                 Text("Format DIL tidak dikenali. Lihat kodenya untuk memeriksa.", fontSize = 12.sp, color = p.muted)
             }
-            else -> Box(
-                Modifier.fillMaxWidth().background(p.bg2)
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
-            ) {
-                val vars = state.dilVars(msgId + "#" + piece.index, doc)
-                DilWidget(doc, vars, Modifier.fillMaxWidth())
+            else -> {
+                DilWidget(doc, state.dilVars(msgId + "#" + piece.index, doc), Modifier.fillMaxWidth().padding(14.dp))
+                if (!piece.closed) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TypingDots()
+                        Spacer(Modifier.width(7.dp))
+                        Text("Menyusun widget…", fontSize = 11.5.sp, color = p.muted)
+                    }
+                }
             }
         }
-        if (piece.closed) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (showCode) "Kembali ke widget" else "Lihat sumber DIL", fontSize = 12.sp, color = p.accent, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f).clickable { showCode = !showCode }.padding(vertical = 12.dp))
-                CardIcon(Icons.Rounded.Download, "Unduh") {
-                    if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
-                }
-                CardIcon(Icons.Rounded.OpenInFull, "Perbesar", onOpen)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (showCode) "Kembali ke widget" else "Lihat sumber DIL",
+                fontSize = 11.5.sp, color = p.accent, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).clickable { showCode = !showCode }.padding(vertical = 10.dp)
+            )
+            if (doc != null && !showCode) {
+                Text(
+                    if (live) "interaktif" else "statis",
+                    fontSize = 10.sp, color = p.muted, modifier = Modifier.padding(end = 8.dp)
+                )
             }
+            CardIcon(Icons.Rounded.Download, "Unduh") {
+                if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
+            }
+            CardIcon(Icons.Rounded.OpenInFull, "Perbesar", onOpen)
         }
     }
 }
@@ -308,6 +293,15 @@ fun ReasoningPanel(reasoning: String, streaming: Boolean, ms: Long, modifier: Mo
     var manual by remember(reasoning.hashCode()) { mutableStateOf<Boolean?>(null) }
     val expanded = manual ?: streaming
     val seconds = if (ms > 0) (ms / 1000).toInt() else 0
+    val lines = remember(reasoning) { shortLines(reasoning) }
+    var idx by remember(reasoning) { mutableStateOf(0) }
+    LaunchedEffect(lines.size, streaming) {
+        if (lines.size <= 1) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(2400)
+            idx = (idx + 1) % lines.size
+        }
+    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { manual = !expanded }
@@ -336,9 +330,13 @@ fun ReasoningPanel(reasoning: String, streaming: Boolean, ms: Long, modifier: Mo
             Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
                 Box(Modifier.width(2.dp).height(if (expanded) 0.dp else 0.dp))
                 Surface(color = p.bg2, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                    SelectionContainer {
+                    Crossfade(
+                        targetState = lines.getOrElse(idx) { "…" },
+                        animationSpec = tween(420),
+                        label = "think"
+                    ) { line ->
                         Text(
-                            reasoning.trim().ifBlank { "…" },
+                            line,
                             fontSize = 12.5.sp, lineHeight = 19.sp, color = p.ink2,
                             modifier = Modifier.padding(12.dp)
                         )
@@ -347,4 +345,16 @@ fun ReasoningPanel(reasoning: String, streaming: Boolean, ms: Long, modifier: Mo
             }
         }
     }
+}
+
+private fun shortLines(reasoning: String): List<String> {
+    val parts = reasoning.split(Regex("(?<=[.!?])\\s+|\\n+"))
+        .map { it.trim().trimStart('-', '*', '•').trim() }
+        .filter { it.length in 12..90 }
+        .distinct()
+    if (parts.isEmpty()) {
+        val t = reasoning.trim()
+        return if (t.isBlank()) listOf("Menyusun jawaban…") else listOf(t.take(90))
+    }
+    return parts.take(14)
 }

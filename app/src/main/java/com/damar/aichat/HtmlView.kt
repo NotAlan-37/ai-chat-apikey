@@ -6,7 +6,9 @@ import android.view.MotionEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.view.MotionEvent
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,13 +65,20 @@ private val heightJs =
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 1200, fill: Boolean = false) {
+fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 1200, fill: Boolean = false, ratio: Float? = null) {
     var heightDp by remember(fill) { mutableStateOf(140) }
     val bgColor = if (dark) 0xFF0B0C0F.toInt() else 0xFFFFFFFF.toInt()
     AndroidView(
-        modifier = modifier.then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(heightDp.dp)),
+        modifier = modifier.then(
+            when {
+                fill -> Modifier.fillMaxSize()
+                ratio != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
+                else -> Modifier.fillMaxWidth().height(heightDp.dp)
+            }
+        ),
         factory = { ctx ->
             WebView(ctx).apply {
+                var lastY = 0f
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
@@ -79,12 +88,26 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                 settings.loadWithOverviewMode = false
                 settings.useWideViewPort = false
                 isVerticalScrollBarEnabled = false
-                setOnTouchListener { v, ev ->
-                    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                        val canScroll = v.canScrollVertically(-1) || v.canScrollVertically(1)
-                        v.parent?.requestDisallowInterceptTouchEvent(canScroll)
+                setOnTouchListener { view, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            lastY = e.y
+                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dy = e.y - lastY
+                            val atTop = !view.canScrollVertically(-1)
+                            val atBottom = !view.canScrollVertically(1)
+                            val block = !((dy > 0 && atTop) || (dy < 0 && atBottom))
+                            view.parent?.requestDisallowInterceptTouchEvent(block)
+                            lastY = e.y
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            view.parent?.requestDisallowInterceptTouchEvent(false)
                     }
                     false
+                }
+                                    false
                 }
                 setBackgroundColor(bgColor)
                 webViewClient = object : WebViewClient() {
