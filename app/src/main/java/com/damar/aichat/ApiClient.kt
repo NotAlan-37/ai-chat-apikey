@@ -130,10 +130,11 @@ object ApiClient {
         messages: List<ChatMsg>,
         temperature: Float,
         thinking: String,
-        provider: ProviderDef,
+        provider: ProviderConfig,
         handle: ApiHandle,
         onToken: (String) -> Unit,
         onReasoning: (String) -> Unit,
+        onUsage: (Int) -> Unit = {},
         onDone: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -173,6 +174,7 @@ object ApiClient {
                 } else {
                     payload.put("messages", openAiMessages(messages))
                     payload.put("temperature", temperature.toDouble())
+                    payload.put("stream_options", JSONObject().put("include_usage", true))
                     if (thinking != "auto" && provider.reasoning == "effort") {
                         payload.put("reasoning_effort", thinking)
                     }
@@ -198,6 +200,8 @@ object ApiClient {
                     if (!handle.stopped) {
                         val r = extractReasoning(whole, anthropic)
                         if (!r.isNullOrEmpty()) onReasoning(r)
+                        val ut = usageOf(whole, anthropic)
+                        if (ut > 0) onUsage(ut)
                         val text = extractFullText(whole, anthropic)
                         if (text != null) {
                             onToken(text)
@@ -207,6 +211,7 @@ object ApiClient {
                     return@Thread
                 }
                 var gotText = false
+                var usedTokens = 0
                 val raw = StringBuilder()
                 reader.use { r ->
                     while (true) {
@@ -217,6 +222,8 @@ object ApiClient {
                         if (data == "[DONE]") break
                         if (data.isEmpty()) continue
                         if (raw.length < 40000) raw.append(data).append('\n')
+                        val uu = usageOf(data, anthropic)
+                        if (uu > 0) usedTokens = uu
                         val d = parseDelta(data, anthropic)
                         if (d.reasoning != null) onReasoning(d.reasoning)
                         if (d.text != null) {
@@ -225,6 +232,7 @@ object ApiClient {
                         }
                     }
                 }
+                if (usedTokens > 0) onUsage(usedTokens)
                 if (!handle.stopped) {
                     if (!gotText) {
                         val rescued = salvage(raw.toString())
@@ -429,6 +437,96 @@ object ApiClient {
                 runCatching { c2.disconnect() }
             } catch (e: Exception) {
                 callback("Gagal terhubung: " + (e.message ?: "jaringan bermasalah"), false)
+            }
+        }.start()
+    }
+
+    private fun usageOf(data: String, anthropic: Boolean): Int = runCatching {
+        val o = JSONObject(data)
+        val u = o.optJSONObject("usage") ?: return@runCatching 0
+        if (anthropic) u.optInt("output_tokens", 0) else u.optInt("completion_tokens", 0)
+    }.getOrDefault(0)
+
+    /** Daftar model dari provider (OpenAI /models, Anthropic /models, Gemini ?key=). */
+    fun listModels(provider: ProviderConfig, apiKey: String, callback: (List<String>, String?) -> Unit) {
+        Thread {
+            var c: HttpURLConnection? = null
+            try {
+                val base = provider.baseUrl.trimEnd('/')
+                val url = if (provider.apiType == "gemini")
+                    URL(base + "/models?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
+                else URL(base + "/models")
+                c = url.openConnection() as HttpURLConnection
+                c.connectTimeout = 15000
+                c.readTimeout = 20000
+                c.setRequestProperty("Accept", "application/json")
+                c.setRequestProperty("Authorization", "Bearer " + apiKey)
+                if (provider.anthropic) {
+                    c.setRequestProperty("x-api-key", apiKey)
+                    c.setRequestProperty("anthropic-version", "2023-06-01")
+                }
+                val code = c.responseCode
+                val body = (if (code in 200..299) c.inputStream else c.errorStream)
+                    ?.bufferedReader()?.use { it.readText() } ?: ""
+                if (code !in 200..299) {
+                    callback(emptyList(), "Gagal memuat model (" + code + "). " + body.take(120).replace("\n", " "))
+                    return@Thread
+                }
+                val names = mutableListOf<String>()
+                val arr = JSONObject(body).optJSONArray("data") ?: JSONObject(body).optJSONArray("models")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        var n = o.optString("id", "")
+                        if (n.isBlank()) n = o.optString("name", "")
+                        if (provider.apiType == "gemini") n = n.removePrefix("models/")
+                        if (n.isNotBlank()) names.add(n)
+                    }
+                }
+                val out = names.distinct().sorted()
+                callback(out, if (out.isEmpty()) "Provider tidak mengembalikan model" else null)
+            } catch (e: Exception) {
+                callback(emptyList(), "Gagal memuat model: " + (e.message ?: "jaringan"))
+            } finally {
+                runCatching { c?.disconnect() }
+            }
+        }.start()
+    }
+
+    /** Uji satu model dengan permintaan sangat kecil, ukur waktunya. */
+    fun testModel(provider: ProviderConfig, apiKey: String, model: String, callback: (Boolean, Long, String) -> Unit) {
+        Thread {
+            val started = System.currentTimeMillis()
+            var c: HttpURLConnection? = null
+            try {
+                val anthropic = provider.anthropic
+                val base = provider.baseUrl.trimEnd('/')
+                c = URL(base + (if (anthropic) "/messages" else "/chat/completions")).openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 15000
+                c.readTimeout = 40000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Authorization", "Bearer " + apiKey)
+                if (anthropic) {
+                    c.setRequestProperty("x-api-key", apiKey)
+                    c.setRequestProperty("anthropic-version", "2023-06-01")
+                }
+                val payload = JSONObject()
+                    .put("model", model)
+                    .put("max_tokens", 8)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
+                c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val text = (if (code in 200..299) c.inputStream else c.errorStream)
+                    ?.bufferedReader()?.use { it.readText() } ?: ""
+                val ms = System.currentTimeMillis() - started
+                if (code in 200..299) callback(true, ms, ms.toString() + " ms")
+                else callback(false, ms, friendlyError(code, text).take(90))
+            } catch (e: Exception) {
+                callback(false, System.currentTimeMillis() - started, e.message ?: "gagal")
+            } finally {
+                runCatching { c?.disconnect() }
             }
         }.start()
     }

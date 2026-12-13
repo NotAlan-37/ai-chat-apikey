@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 fun ChatScreen(state: ChatState) {
     val p = ai()
     var showModels by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(false) }
     var artifact by remember { mutableStateOf<Pair<Piece, String>?>(null) }
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
@@ -118,7 +119,7 @@ fun ChatScreen(state: ChatState) {
         ChatHeader(
             state = state,
             onModels = { showModels = true },
-            onHistory = { state.go("history") },
+            onHistory = { drawerOpen = true },
             onSettings = { state.go("settings") }
         )
 
@@ -139,6 +140,9 @@ fun ChatScreen(state: ChatState) {
                             isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
                             showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
                             onRegen = { state.regenerate() },
+                            onEdit = { state.startEdit(msg) },
+                            onRevert = { state.revertTo(msg) },
+                            onRegenerateAt = { state.regenerateAt(msg.id) },
                             onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
                             modifier = Modifier
                         )
@@ -172,6 +176,57 @@ fun ChatScreen(state: ChatState) {
             }
         )
     }
+
+    if (state.setupPrompt) SetupPromptDialog(state)
+
+    HistoryDrawer(
+        open = drawerOpen,
+        onClose = { drawerOpen = false },
+        state = state
+    )
+}
+
+@Composable
+private fun SetupPromptDialog(state: ChatState) {
+    val p = ai()
+    var dontShow by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { state.dismissSetupPrompt(false) },
+        shape = RoundedCornerShape(22.dp),
+        containerColor = p.surface,
+        title = { Text("Atur AI dulu", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+        text = {
+            Column {
+                Text(
+                    "Belum ada API key atau model yang dipilih. Isi di Pengaturan agar AI bisa menjawab.",
+                    fontSize = 14.5.sp, lineHeight = 21.sp, color = p.ink2
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { dontShow = !dontShow }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
+                            .background(if (dontShow) p.accent else p.fill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (dontShow) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Text("Jangan tampilkan lagi", fontSize = 13.5.sp, color = p.ink2)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { state.dismissSetupPrompt(dontShow); state.openSetup() }) {
+                Text("Set up AI", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { state.dismissSetupPrompt(dontShow) }) { Text("Nanti", color = p.muted) }
+        }
+    )
 }
 
 @Composable
@@ -315,6 +370,20 @@ private fun Composer(state: ChatState) {
             fontSize = 11.sp, color = p.muted, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp)
         )
+        if (state.editId != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Mengedit pesan", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Batal",
+                    fontSize = 11.5.sp, color = p.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { state.cancelEdit() }.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
         Surface(
             color = p.surface,
             shape = RoundedCornerShape(28.dp),
@@ -527,17 +596,22 @@ private fun AttachOption(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
     val p = ai()
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(22.dp),
         containerColor = p.surface,
-        title = { Text("Pilih model", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
-        text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                for (prov in Providers.list) {
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
+            Text("Model", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink)
+            Spacer(Modifier.height(6.dp))
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                for (prov in state.providers()) {
+                    val vis = prov.visibleModels()
+                    if (vis.isEmpty()) continue
                     item(key = "h_" + prov.id) {
                         Text(
                             prov.name.uppercase(),
@@ -545,17 +619,17 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
                             color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
                         )
                     }
-                    items(prov.models, key = { "m_" + prov.id + "_" + it }) { m ->
-                        val selected = prov.id == state.providerId && m == state.model
+                    items(vis, key = { "m_" + prov.id + "_" + it.name }) { m ->
+                        val selected = prov.id == state.providerId && m.name == state.model
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) p.accentSoft else p.surface)
-                                .clickable { state.selectModel(prov.id, m); onDismiss() }
+                                .clickable { state.selectModel(prov.id, m.name); onDismiss() }
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                m, fontSize = 14.5.sp, color = if (selected) p.accentInk else p.ink,
+                                m.name, fontSize = 14.5.sp, color = if (selected) p.accentInk else p.ink,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
@@ -564,7 +638,38 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup", color = p.muted) } }
-    )
+            Spacer(Modifier.height(14.dp))
+            Text("TINGKAT PENALARAN", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = p.muted)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LevelChip("Rendah", state.thinkingLevel == "low", Modifier.weight(1f)) { state.setThinking("low") }
+                LevelChip("Sedang", state.thinkingLevel == "medium", Modifier.weight(1f)) { state.setThinking("medium") }
+                LevelChip("Tinggi", state.thinkingLevel == "high", Modifier.weight(1f)) { state.setThinking("high") }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onDismiss(); state.go("settings") }) {
+                    Text("Atur provider", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Tutup", color = p.muted) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LevelChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = ai()
+    Box(
+        modifier.height(40.dp).clip(RoundedCornerShape(50))
+            .background(if (selected) p.accent else p.fill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else p.ink2
+        )
+    }
 }

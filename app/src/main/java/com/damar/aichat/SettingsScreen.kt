@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 
-private enum class EditTarget { NONE, KEY, BASE, MODEL, PROMPT, NAME }
+private enum class EditTarget { NONE, PROMPT, NAME }
 
 @Composable
 fun SettingsScreen(state: ChatState) {
@@ -58,7 +58,6 @@ fun SettingsScreen(state: ChatState) {
     val context = LocalContext.current
     BackHandler { state.go("chat") }
     var edit by remember { mutableStateOf(EditTarget.NONE) }
-    var showProviders by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
     var thinkingOpen by remember { mutableStateOf(false) }
@@ -82,76 +81,19 @@ fun SettingsScreen(state: ChatState) {
             item {
                 SectionLabel("Model & koneksi")
                 GroupCard {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accent, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(prov.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(2.dp))
-                            Text(state.model + " · aktif", fontSize = 12.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(if (keyFilled) "Terhubung" else "Perlu key", keyFilled)
-                    }
-                    HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
-                    NavRow("Provider", value = prov.name, showDivider = true, onClick = { showProviders = true })
-                    NavRow("Model", value = state.model, showDivider = true, onClick = { edit = EditTarget.MODEL })
                     NavRow(
-                        "API key",
-                        subtitle = if (prov.requiresKey) "Terenkripsi di perangkat ini" else "Tidak wajib untuk server sendiri",
-                        value = when {
-                            !prov.requiresKey && state.apiKey.isBlank() -> "Tidak wajib"
-                            state.apiKey.isBlank() -> "Belum diisi"
-                            else -> maskKey(state.apiKey)
-                        },
-                        showDivider = prov.id == "custom",
-                        onClick = { edit = EditTarget.KEY }
+                        "API key & model",
+                        subtitle = prov.name + " · " + state.model.ifBlank { "belum dipilih" },
+                        value = if (keyFilled) "Siap" else "Perlu key",
+                        showDivider = true,
+                        onClick = { state.go("providers") }
                     )
-                    if (prov.id == "custom") {
-                        NavRow("Base URL", value = state.baseUrl, showDivider = true, onClick = { edit = EditTarget.BASE })
-                    }
-                    NavRow(
-                        "Tes koneksi",
-                        subtitle = "Cek key dan model ke provider",
-                        value = when {
-                            state.testing -> "Menguji…"
-                            state.testStatus.isBlank() -> "Coba"
-                            state.testOk -> state.testStatus.removePrefix("Terhubung · ")
-                            else -> "Gagal"
-                        },
-                        valueColor = when {
-                            state.testing -> p.accent
-                            state.testStatus.isBlank() -> p.accent
-                            state.testOk -> p.ok
-                            else -> p.err
-                        },
-                        showChevron = false,
-                        onClick = { state.testConnection() },
-                        trailing = {
-                            if (state.testing) {
-                                Spacer(Modifier.width(8.dp))
-                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = p.accent)
-                            }
-                        }
+                    SwitchRow(
+                        "Otomatis uji semua model",
+                        subtitle = "Setelah provider disimpan, model diuji satu per satu",
+                        checked = state.autoTest,
+                        onCheckedChange = { state.setAutoTest(it) }
                     )
-                    AnimatedVisibility(state.testStatus.isNotBlank() && !state.testing) {
-                        val ok = state.testOk
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (ok) p.okBg else p.errBg)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                state.testStatus,
-                                fontSize = 12.5.sp, lineHeight = 18.sp,
-                                color = if (ok) p.ok else p.err
-                            )
-                        }
-                    }
                 }
             }
 
@@ -292,19 +234,12 @@ fun SettingsScreen(state: ChatState) {
     }
 
     when (edit) {
-        EditTarget.KEY -> EditKeyDialog(state, onDismiss = { edit = EditTarget.NONE })
-        EditTarget.BASE -> EditBaseDialog(state, onDismiss = { edit = EditTarget.NONE })
-        EditTarget.MODEL -> ModelPickerDialog(state, onDismiss = { edit = EditTarget.NONE })
         EditTarget.PROMPT -> EditPromptDialog(state, onDismiss = { edit = EditTarget.NONE })
         EditTarget.NAME -> EditNameDialog(state, onDismiss = { edit = EditTarget.NONE })
         EditTarget.NONE -> {}
     }
 
     if (thinkingOpen) ThinkingDialog(state, onDismiss = { thinkingOpen = false })
-
-    if (showProviders) {
-        ProviderPickerDialog(state, onDismiss = { showProviders = false })
-    }
 
     if (confirmWipe) {
         AlertDialog(
@@ -328,7 +263,7 @@ private fun thinkingLabel(level: String): String = when (level) {
     else -> "Otomatis"
 }
 
-private fun thinkingHint(prov: ProviderDef): String = when (prov.reasoning) {
+private fun thinkingHint(prov: ProviderConfig): String = when (prov.reasoning) {
     "native" -> "DeepSeek menampilkan penalaran asli (coba deepseek-reasoner)"
     "anthropic" -> "Claude memakai thinking budget sesuai level"
     "effort" -> "Dikirim sebagai reasoning_effort ke model yang mendukung"
@@ -412,112 +347,6 @@ private fun ThemeSegmented(current: String, onPick: (String) -> Unit) {
     }
 }
 
-@Composable
-private fun ProviderPickerDialog(state: ChatState, onDismiss: () -> Unit) {
-    val p = ai()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(22.dp),
-        containerColor = p.surface,
-        title = { Text("Pilih provider", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
-        text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                items(Providers.list.size) { idx ->
-                    val prov = Providers.list[idx]
-                    val selected = prov.id == state.providerId
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) p.accentSoft else p.surface)
-                            .clickable { state.selectProvider(prov.id); onDismiss() }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                prov.name, fontSize = 14.5.sp, color = if (selected) p.accentInk else p.ink,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                            Text(
-                                if (prov.requiresKey) "Butuh API key" else "Tanpa API key",
-                                fontSize = 11.5.sp, color = p.muted
-                            )
-                        }
-                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup", color = p.muted) } }
-    )
-}
-
-@Composable
-private fun EditKeyDialog(state: ChatState, onDismiss: () -> Unit) {
-    val p = ai()
-    var text by remember { mutableStateOf(state.apiKey) }
-    var reveal by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(22.dp),
-        containerColor = p.surface,
-        title = { Text("API key " + state.provider().name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
-        text = {
-            Column {
-                Text(
-                    if (state.provider().requiresKey) "Disimpan terenkripsi di perangkat ini dan hanya dikirim ke provider yang dipilih."
-                    else "Boleh kosong untuk server lokal.",
-                    fontSize = 13.sp, lineHeight = 19.sp, color = p.muted
-                )
-                Spacer(Modifier.height(12.dp))
-                AiTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = "Tempel API key di sini",
-                    secret = true,
-                    reveal = reveal,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                    trailing = {
-                        TextButton(onClick = { reveal = !reveal }) {
-                            Text(if (reveal) "Sembunyi" else "Lihat", fontSize = 12.5.sp, color = p.accent)
-                        }
-                    }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { state.setKeyField(text.trim()); onDismiss() }) {
-                Text("Simpan", fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = p.muted) } }
-    )
-}
-
-@Composable
-private fun EditBaseDialog(state: ChatState, onDismiss: () -> Unit) {
-    val p = ai()
-    var text by remember { mutableStateOf(state.baseUrl) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(22.dp),
-        containerColor = p.surface,
-        title = { Text("Base URL", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
-        text = {
-            Column {
-                Text("Alamat server OpenAI-compatible milikmu, termasuk /v1.", fontSize = 13.sp, lineHeight = 19.sp, color = p.muted)
-                Spacer(Modifier.height(12.dp))
-                AiTextField(value = text, onValueChange = { text = it }, placeholder = "https://api.example.com/v1", keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { state.setBaseField(text.trim()); onDismiss() }) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = p.muted) } }
-    )
-}
-
-@Composable
 private fun EditPromptDialog(state: ChatState, onDismiss: () -> Unit) {
     val p = ai()
     var text by remember { mutableStateOf(state.systemPrompt) }

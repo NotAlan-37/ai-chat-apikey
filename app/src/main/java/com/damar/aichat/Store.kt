@@ -4,6 +4,10 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -13,40 +17,95 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class ProviderDef(
-    val id: String,
+data class ModelConfig(
     val name: String,
-    val defaultBase: String,
-    val models: List<String>,
-    val requiresKey: Boolean = true,
-    val anthropic: Boolean = false,
-    /** cara meminta penalaran: "native", "anthropic", "effort", "prompt" */
-    val reasoning: String = "prompt",
-    /** model yang mendukung gambar (multimodal) */
-    val images: Boolean = true
+    val visible: Boolean = true,
+    val ok: Boolean? = null,
+    val ms: Long = 0L,
+    val note: String = ""
 )
+
+class ProviderConfig(
+    val id: String,
+    name: String,
+    baseUrl: String,
+    apiType: String = "openai",
+    requiresKey: Boolean = true,
+    enabled: Boolean = true
+) {
+    var name by mutableStateOf(name)
+    var baseUrl by mutableStateOf(baseUrl)
+
+    /** openai | claude | gemini | openai-compatible */
+    var apiType by mutableStateOf(apiType)
+    var requiresKey by mutableStateOf(requiresKey)
+    var enabled by mutableStateOf(enabled)
+
+    val models = mutableStateListOf<ModelConfig>()
+
+    val anthropic: Boolean get() = apiType == "claude"
+    val images: Boolean get() = apiType != "openai-compatible"
+
+    /** cara meminta penalaran: "native", "anthropic", "effort", "prompt" */
+    val reasoning: String
+        get() = when (apiType) {
+            "claude" -> "anthropic"
+            "openai" -> "effort"
+            else -> "prompt"
+        }
+
+    fun visibleModels(): List<ModelConfig> = models.filter { it.visible }
+
+    fun setModelStatus(name: String, ok: Boolean?, ms: Long = 0L, note: String = "") {
+        val i = models.indexOfFirst { it.name == name }
+        if (i < 0) return
+        val m = models[i]
+        models[i] = m.copy(ok = ok, ms = ms, note = note)
+    }
+
+    fun toggleModel(name: String, visible: Boolean) {
+        val i = models.indexOfFirst { it.name == name }
+        if (i < 0) return
+        models[i] = models[i].copy(visible = visible)
+    }
+
+    fun addModel(name: String): Boolean {
+        val n = name.trim()
+        if (n.isBlank() || models.any { it.name == n }) return false
+        models.add(ModelConfig(n))
+        return true
+    }
+}
 
 object Providers {
     const val DEFAULT_SYSTEM_PROMPT =
         "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain."
     const val DEFAULT_USER_NAME = "Damar"
 
-    val list: List<ProviderDef> = listOf(
-        ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1",
-            listOf("deepseek-chat", "deepseek-reasoner"), reasoning = "native"),
-        ProviderDef("openai", "OpenAI", "https://api.openai.com/v1",
-            listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"), reasoning = "effort"),
-        ProviderDef("gemini", "Gemini",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"), reasoning = "prompt"),
-        ProviderDef("claude", "Claude", "https://api.anthropic.com/v1",
-            listOf("claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-7"),
-            anthropic = true, reasoning = "anthropic"),
-        ProviderDef("custom", "Server sendiri", "http://192.168.1.10:11434/v1",
-            listOf("llama3.1", "qwen2.5"), requiresKey = false, reasoning = "prompt", images = false)
-    )
+    val list = mutableStateListOf<ProviderConfig>()
+    private val fallback = ProviderConfig("custom", "Server sendiri", "", "openai-compatible", false)
 
-    fun byId(id: String): ProviderDef = list.firstOrNull { it.id == id } ?: list.first()
+    fun byId(id: String): ProviderConfig = list.firstOrNull { it.id == id } ?: list.firstOrNull() ?: fallback
+
+    fun replaceAll(items: List<ProviderConfig>) {
+        list.clear()
+        list.addAll(items)
+    }
+
+    /** Daftar bawaan untuk migrasi dari versi lama. */
+    fun defaults(baseOf: (String, String) -> String): MutableList<ProviderConfig> {
+        fun make(id: String, name: String, def: String, apiType: String, key: Boolean = true): ProviderConfig {
+            val c = ProviderConfig(id, name, baseOf(id, def), apiType, key)
+            return c
+        }
+        return mutableListOf(
+            make("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "openai"),
+            make("openai", "OpenAI", "https://api.openai.com/v1", "openai"),
+            make("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini"),
+            make("claude", "Claude", "https://api.anthropic.com/v1", "claude"),
+            make("custom", "Server sendiri", "http://192.168.1.10:11434/v1", "openai-compatible", false)
+        )
+    }
 }
 
 /** Lampiran di composer. Gambar hanya hidup selama sesi (tidak disimpan). */
@@ -69,6 +128,8 @@ data class Msg(
     val providerId: String = "",
     val reasoning: String = "",
     val thinkMs: Long = 0L,
+    val tokens: Int = 0,
+    val genMs: Long = 0L,
     val atts: List<Attachment> = emptyList()
 )
 
@@ -161,6 +222,89 @@ class Store(context: Context) {
         get() = prefs.getString("active_provider", "deepseek") ?: "deepseek"
         set(v) { prefs.edit().putString("active_provider", v).apply() }
 
+    // ---------- provider & model (v2) ----------
+    fun loadProviders(): MutableList<ProviderConfig> {
+        val raw = prefs.getString("providers_v2", "") ?: ""
+        val out = mutableListOf<ProviderConfig>()
+        if (raw.isNotBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val c = ProviderConfig(
+                        id = o.optString("id", "p" + i),
+                        name = o.optString("name", "Provider"),
+                        baseUrl = o.optString("baseUrl", ""),
+                        apiType = o.optString("apiType", "openai"),
+                        requiresKey = o.optBoolean("requiresKey", true),
+                        enabled = o.optBoolean("enabled", true)
+                    )
+                    val ma = o.optJSONArray("models")
+                    if (ma != null) {
+                        for (j in 0 until ma.length()) {
+                            val m = ma.getJSONObject(j)
+                            c.models.add(
+                                ModelConfig(
+                                    name = m.optString("name", ""),
+                                    visible = m.optBoolean("visible", true),
+                                    ok = if (m.has("ok")) m.optBoolean("ok") else null,
+                                    ms = m.optLong("ms", 0L),
+                                    note = m.optString("note", "")
+                                )
+                            )
+                        }
+                    }
+                    if (c.name.isNotBlank()) out.add(c)
+                }
+            } catch (e: Exception) { out.clear() }
+        }
+        if (out.isEmpty()) {
+            out = Providers.defaults { id, def -> getBase(id, def) }
+            for (c in out) {
+                val saved = getModel(c.id, "")
+                if (saved.isNotBlank()) c.models.add(ModelConfig(saved))
+            }
+            saveProviders(out)
+        }
+        return out
+    }
+
+    fun saveProviders(list: List<ProviderConfig>) {
+        val arr = JSONArray()
+        for (c in list) {
+            val ma = JSONArray()
+            for (m in c.models) {
+                ma.put(
+                    JSONObject()
+                        .put("name", m.name)
+                        .put("visible", m.visible)
+                        .put("ok", if (m.ok == null) JSONObject.NULL else m.ok)
+                        .put("ms", m.ms)
+                        .put("note", m.note)
+                )
+            }
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("name", c.name)
+                    .put("baseUrl", c.baseUrl)
+                    .put("apiType", c.apiType)
+                    .put("requiresKey", c.requiresKey)
+                    .put("enabled", c.enabled)
+                    .put("models", ma)
+            )
+        }
+        prefs.edit().putString("providers_v2", arr.toString()).apply()
+    }
+
+    var autoTestModels: Boolean
+        get() = prefs.getBoolean("auto_test_models", true)
+        set(v) { prefs.edit().putBoolean("auto_test_models", v).apply() }
+
+    var setupPromptDismissed: Boolean
+        get() = prefs.getBoolean("setup_prompt_dismissed", false)
+        set(v) { prefs.edit().putBoolean("setup_prompt_dismissed", v).apply() }
+
     var temperature: Float
         get() = prefs.getFloat("temperature", 0.7f).coerceIn(0f, 2f)
         set(v) { prefs.edit().putFloat("temperature", v.coerceIn(0f, 2f)).apply() }
@@ -183,9 +327,13 @@ class Store(context: Context) {
         set(v) { prefs.edit().putString("theme_mode", v).apply() }
 
     /** "auto" | "low" | "medium" | "high" */
+    /** "low" | "medium" | "high" */
     var thinking: String
-        get() = prefs.getString("thinking", "auto") ?: "auto"
-        set(v) { prefs.edit().putString("thinking", v).apply() }
+        get() {
+            val v = prefs.getString("thinking", "low") ?: "low"
+            return if (v == "auto") "low" else v
+        }
+        set(v) { prefs.edit().putString("thinking", if (v == "auto") "low" else v).apply() }
 
     var showReasoning: Boolean
         get() = prefs.getBoolean("show_reasoning", true)
@@ -222,7 +370,9 @@ class Store(context: Context) {
                             content = m.optString("content", ""),
                             providerId = m.optString("provider", o.optString("provider", "")),
                             reasoning = m.optString("reasoning", ""),
-                            thinkMs = m.optLong("thinkMs", 0L)
+                            thinkMs = m.optLong("thinkMs", 0L),
+                            tokens = m.optInt("tokens", 0),
+                            genMs = m.optLong("genMs", 0L)
                         ))
                     }
                 }
@@ -274,6 +424,8 @@ class Store(context: Context) {
                         .put("provider", m.providerId)
                         .put("reasoning", m.reasoning)
                         .put("thinkMs", m.thinkMs)
+                        .put("tokens", m.tokens)
+                        .put("genMs", m.genMs)
                 )
             }
             arr.put(
@@ -300,7 +452,6 @@ class Store(context: Context) {
     fun wipeAll() {
         flushSaves()
         prefs.edit().clear().apply()
-        Providers.list.forEach { p -> prefs.edit().remove("key_" + p.id).apply() }
     }
 
     companion object {

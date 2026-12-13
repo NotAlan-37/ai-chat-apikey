@@ -62,6 +62,18 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var allowWidget by mutableStateOf(store.allowWidget)
         private set
+    var editId by mutableStateOf<String?>(null)
+        private set
+    var setupPrompt by mutableStateOf(false)
+        private set
+    var setupPromptDismissed by mutableStateOf(store.setupPromptDismissed)
+        private set
+    var autoTest by mutableStateOf(store.autoTestModels)
+        private set
+    var fetchingModels by mutableStateOf(false)
+        private set
+    var modelTestStatus by mutableStateOf("")
+        private set
 
     val messages = mutableStateListOf<Msg>()
     val conversations = mutableStateListOf<Conversation>()
@@ -73,17 +85,30 @@ class ChatState(val store: Store) : ViewModel() {
     private val widgetVars = mutableMapOf<String, SnapshotStateMap<String, DilVal>>()
 
     init {
+        Providers.replaceAll(store.loadProviders())
+        if (Providers.list.none { it.id == providerId }) providerId = Providers.list.first().id
         conversations.addAll(store.loadConversations())
         reloadProviderFields()
     }
 
-    fun provider(): ProviderDef = Providers.byId(providerId)
+    fun providers(): List<ProviderConfig> = Providers.list
+
+    fun provider(): ProviderConfig = Providers.byId(providerId)
+
+    fun providerName(id: String): String = Providers.byId(id).name
+
+    fun isConfigured(): Boolean {
+        val p = provider()
+        return p.baseUrl.isNotBlank() && model.isNotBlank() && (!p.requiresKey || apiKey.isNotBlank())
+    }
 
     fun reloadProviderFields() {
         val p = provider()
         apiKey = store.getKey(p.id)
-        baseUrl = store.getBase(p.id, p.defaultBase)
-        model = store.getModel(p.id, p.models.first())
+        baseUrl = p.baseUrl
+        val stored = store.getModel(p.id, "")
+        model = if (stored.isNotBlank()) stored
+        else (p.visibleModels().firstOrNull()?.name ?: p.models.firstOrNull()?.name ?: "")
     }
 
     // ---------- navigasi ----------
@@ -130,6 +155,154 @@ class ChatState(val store: Store) : ViewModel() {
     fun setModelField(v: String) {
         model = v
         store.setModel(providerId, v)
+    }
+
+    fun saveProviders() { store.saveProviders(Providers.list) }
+
+    fun setProviderName(id: String, name: String) {
+        if (name.isBlank()) return
+        Providers.byId(id).name = name.trim()
+        saveProviders()
+    }
+
+    fun setProviderBase(id: String, url: String) {
+        Providers.byId(id).baseUrl = url.trim()
+        if (id == providerId) baseUrl = url.trim()
+        saveProviders()
+    }
+
+    fun setProviderType(id: String, type: String) {
+        Providers.byId(id).apiType = type
+        saveProviders()
+    }
+
+    fun setProviderRequiresKey(id: String, v: Boolean) {
+        Providers.byId(id).requiresKey = v
+        saveProviders()
+    }
+
+    fun addProvider(name: String, base: String, type: String): String {
+        val id = "p" + System.currentTimeMillis().toString().takeLast(6)
+        Providers.list.add(ProviderConfig(id, name.ifBlank { "Provider baru" }, base.trim(), type, true))
+        saveProviders()
+        return id
+    }
+
+    fun removeProvider(id: String) {
+        if (Providers.list.size <= 1) return
+        Providers.list.removeAll { it.id == id }
+        if (providerId == id) {
+            providerId = Providers.list.first().id
+            store.activeProvider = providerId
+            reloadProviderFields()
+        }
+        saveProviders()
+    }
+
+    fun addModel(pid: String, name: String): Boolean {
+        val ok = Providers.byId(pid).addModel(name)
+        if (ok) saveProviders()
+        return ok
+    }
+
+    fun setModelVisible(pid: String, name: String, visible: Boolean) {
+        Providers.byId(pid).toggleModel(name, visible)
+        if (pid == providerId && !visible && model == name) {
+            model = Providers.byId(pid).visibleModels().firstOrNull()?.name ?: ""
+            store.setModel(pid, model)
+        }
+        saveProviders()
+    }
+
+    fun removeModel(pid: String, name: String) {
+        val c = Providers.byId(pid)
+        c.models.removeAll { it.name == name }
+        if (pid == providerId && model == name) {
+            model = c.visibleModels().firstOrNull()?.name ?: ""
+            store.setModel(pid, model)
+        }
+        saveProviders()
+    }
+
+    fun fetchModels(pid: String) {
+        if (fetchingModels) return
+        fetchingModels = true
+        modelTestStatus = "Memuat model…"
+        val p = Providers.byId(pid)
+        val key = store.getKey(p.id)
+        ApiClient.listModels(p, key) { names, err ->
+            main.post {
+                fetchingModels = false
+                if (err != null) {
+                    modelTestStatus = err
+                } else {
+                    for (n in names) p.addModel(n)
+                    modelTestStatus = names.size.toString() + " model ditemukan"
+                    saveProviders()
+                    if (pid == providerId && model.isBlank()) {
+                        model = p.visibleModels().firstOrNull()?.name ?: ""
+                        store.setModel(pid, model)
+                    }
+                    if (autoTest) testAllModels(pid)
+                }
+            }
+        }
+    }
+
+    fun testModel(pid: String, name: String) {
+        val p = Providers.byId(pid)
+        val key = store.getKey(p.id)
+        p.setModelStatus(name, null, 0L, "menguji")
+        ApiClient.testModel(p, key, name) { ok, ms, note ->
+            main.post {
+                Providers.byId(pid).setModelStatus(name, ok, ms, note)
+                saveProviders()
+            }
+        }
+    }
+
+    fun testAllModels(pid: String) {
+        val p = Providers.byId(pid)
+        if (p.models.isEmpty()) return
+        modelTestStatus = "Menguji model…"
+        val key = store.getKey(p.id)
+        val names = p.models.map { it.name }
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+        for (n in names) {
+            pool.execute {
+                ApiClient.testModel(p, key, n) { ok, ms, note ->
+                    main.post {
+                        Providers.byId(pid).setModelStatus(n, ok, ms, note)
+                        val d = done.incrementAndGet()
+                        modelTestStatus = "Menguji " + d + "/" + names.size
+                        if (d >= names.size) {
+                            modelTestStatus = names.size.toString() + " model diuji"
+                            saveProviders()
+                        }
+                    }
+                }
+            }
+        }
+        pool.shutdown()
+    }
+
+    fun setAutoTest(v: Boolean) {
+        autoTest = v
+        store.autoTestModels = v
+    }
+
+    fun dismissSetupPrompt(remember: Boolean) {
+        setupPrompt = false
+        if (remember) {
+            setupPromptDismissed = true
+            store.setupPromptDismissed = true
+        }
+    }
+
+    fun openSetup() {
+        setupPrompt = false
+        screen = "providers"
     }
 
     fun setTemp(v: Float) {
@@ -215,8 +388,9 @@ class ChatState(val store: Store) : ViewModel() {
     fun sendText(text: String) {
         val t = text.trim()
         if ((t.isEmpty() && attachments.isEmpty()) || streaming) return
-        if (provider().requiresKey && apiKey.isBlank()) {
-            showKeyDialog = true
+        if (!isConfigured()) {
+            messages.add(Msg(role = "error", content = "Isi API key dan pilih model terlebih dahulu.", providerId = providerId))
+            if (!setupPromptDismissed) setupPrompt = true
             return
         }
         val atts = attachments.toList()
@@ -225,23 +399,66 @@ class ChatState(val store: Store) : ViewModel() {
             val note = atts.joinToString("\n") { "📎 " + it.name }
             bubble = if (t.isBlank()) note else t + "\n\n" + note
         }
-        messages.add(Msg(role = "user", content = bubble, providerId = providerId, atts = atts))
+        val editing = editId
+        val user = Msg(role = "user", content = bubble, providerId = providerId, atts = atts)
+        if (editing != null) {
+            val idx = messages.indexOfFirst { it.id == editing }
+            if (idx >= 0) {
+                while (messages.size > idx) messages.removeAt(messages.size - 1)
+                messages.add(user)
+            } else {
+                messages.add(user)
+            }
+            editId = null
+        } else {
+            messages.add(user)
+        }
         draft = ""
         attachments.clear()
         sendInternal()
     }
 
-    fun regenerate() {
+    fun startEdit(msg: Msg) {
         if (streaming) return
-        if (provider().requiresKey && apiKey.isBlank()) {
-            showKeyDialog = true
+        editId = msg.id
+        draft = msg.content.split("\n").filterNot { it.trim().startsWith("📎") }.joinToString("\n").trim()
+        attachments.clear()
+        screen = "chat"
+    }
+
+    fun cancelEdit() { editId = null }
+
+    fun revertTo(msg: Msg) {
+        if (streaming) return
+        val idx = messages.indexOfFirst { it.id == msg.id }
+        if (idx < 0) return
+        while (messages.size > idx) messages.removeAt(messages.size - 1)
+        draft = msg.content.split("\n").filterNot { it.trim().startsWith("📎") }.joinToString("\n").trim()
+        attachments.clear()
+        editId = null
+        saveCurrent()
+    }
+
+    fun regenerateAt(index: Int) {
+        if (streaming) return
+        if (!isConfigured()) {
+            setupPrompt = true
             return
         }
-        var lastUser = -1
-        for (i in messages.indices) if (messages[i].role == "user") lastUser = i
-        if (lastUser < 0) return
-        while (messages.size > lastUser + 1) messages.removeAt(messages.size - 1)
+        if (index < 0 || index >= messages.size) return
+        while (messages.size > index) messages.removeAt(messages.size - 1)
         sendInternal()
+    }
+
+    fun regenerateAt(id: String) {
+        regenerateAt(messages.indexOfFirst { it.id == id })
+    }
+
+    fun regenerate() {
+        if (streaming) return
+        val idx = messages.indexOfLast { it.role == "assistant" }
+        if (idx < 0) return
+        regenerateAt(idx)
     }
 
     fun dismissError(msg: Msg) {
@@ -325,6 +542,7 @@ class ChatState(val store: Store) : ViewModel() {
         val reasoningBuf = StringBuilder()
         val rawBuf = StringBuilder()
         var thinkMs = 0L
+        var tokensUsed = 0
         val startedAt = System.currentTimeMillis()
 
         messages.add(Msg(role = "assistant", content = "", providerId = activeProvider))
@@ -378,6 +596,9 @@ class ChatState(val store: Store) : ViewModel() {
                 if (!promptThink) reasoningBuf.append(chunk)
                 if (streamOn) pushUi()
             },
+            onUsage = { n ->
+                if (n > 0) tokensUsed = n
+            },
             onDone = {
                 main.post {
                     if (handle !== h) return@post
@@ -394,10 +615,14 @@ class ChatState(val store: Store) : ViewModel() {
                                 providerId = activeProvider
                             )
                         } else {
+                            val outTokens = if (tokensUsed > 0) tokensUsed else (finalContent.length / 4)
+                            val genMs = System.currentTimeMillis() - startedAt
                             messages[idx] = messages[idx].copy(
                                 content = finalContent,
                                 reasoning = reasoningBuf.toString().trim(),
-                                thinkMs = thinkMs
+                                thinkMs = thinkMs,
+                                tokens = outTokens,
+                                genMs = genMs
                             )
                         }
                     }
@@ -416,7 +641,9 @@ class ChatState(val store: Store) : ViewModel() {
                             messages[idx] = Msg(role = "error", content = err, providerId = activeProvider)
                         } else {
                             messages[idx] = messages[idx].copy(
-                                content = text, reasoning = reasoningBuf.toString().trim(), thinkMs = thinkMs
+                                content = text, reasoning = reasoningBuf.toString().trim(), thinkMs = thinkMs,
+                                tokens = if (tokensUsed > 0) tokensUsed else (text.length / 4),
+                                genMs = System.currentTimeMillis() - startedAt
                             )
                             messages.add(Msg(role = "error", content = err, providerId = activeProvider))
                         }
@@ -517,19 +744,21 @@ class ChatState(val store: Store) : ViewModel() {
         streaming = false
         testing = false
         testStatus = ""
-        store.wipeAll()
         conversations.clear()
         messages.clear()
         attachments.clear()
         widgetVars.clear()
         convId = null
         draft = ""
-        providerId = "deepseek"
+        store.wipeAll()
+        Providers.replaceAll(store.loadProviders())
+        providerId = Providers.list.first().id
+        store.activeProvider = providerId
         temperature = 0.7f
         systemPrompt = Providers.DEFAULT_SYSTEM_PROMPT
         userNameTxt = Providers.DEFAULT_USER_NAME
         streamingOn = true
-        thinkingLevel = "auto"
+        thinkingLevel = "low"
         showReasoning = true
         allowBlob = true
         allowHtml = true
