@@ -206,7 +206,7 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
             Toast.makeText(ctx, "Disimpan", Toast.LENGTH_SHORT).show()
         }
     }
-    val doc = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    val doc = if (!piece.closed) null else remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
     val live = doc?.interactive == true
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -245,11 +245,6 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
                     }
                 }
             }
-            CardIcon(Icons.Rounded.Code, "Lihat kode") { showCode = !showCode }
-            CardIcon(Icons.Rounded.Download, "Unduh") {
-                if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
-            }
-            CardIcon(Icons.Rounded.OpenInFull, "Perbesar", onOpen)
         }
         HorizontalDivider(color = p.hair)
         when {
@@ -266,6 +261,16 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
             ) {
                 val vars = state.dilVars(msgId + "#" + piece.index, doc)
                 DilWidget(doc, vars, Modifier.fillMaxWidth())
+            }
+        }
+        if (piece.closed) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (showCode) "Kembali ke widget" else "Lihat sumber DIL", fontSize = 12.sp, color = p.accent, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).clickable { showCode = !showCode }.padding(vertical = 12.dp))
+                CardIcon(Icons.Rounded.Download, "Unduh") {
+                    if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
+                }
+                CardIcon(Icons.Rounded.OpenInFull, "Perbesar", onOpen)
             }
         }
     }
