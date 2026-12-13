@@ -321,7 +321,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
         "checkbox", "toggle", "switch" -> {
             val checked = flagAttr(el, "checked", ctx)
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                Modifier.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -329,7 +329,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                     fontSize = 14.5.sp,
                     color = p.ink,
                     textDecoration = if (flagAttr(el, "lineThrough", ctx)) TextDecoration.LineThrough else null,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Checkbox(
                     checked = checked,
