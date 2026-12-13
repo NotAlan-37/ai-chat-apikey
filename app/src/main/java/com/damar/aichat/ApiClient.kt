@@ -17,6 +17,13 @@ class ApiHandle {
     }
 }
 
+/** Satu pesan yang dikirim ke provider. Gambar hanya untuk pesan terakhir. */
+data class ChatMsg(
+    val role: String,
+    val text: String,
+    val images: List<Pair<String, String>> = emptyList()
+)
+
 object ApiClient {
 
     fun friendlyError(code: Int, body: String): String {
@@ -27,10 +34,17 @@ object ApiClient {
             403 -> "Akses ditolak (403). Key ini tidak punya izin untuk model tersebut."
             404 -> "Model atau alamat provider tidak ditemukan (404). Periksa nama model dan Base URL."
             411 -> "Server menolak karena panjang body tidak diketahui (411). Coba lagi."
+            413 -> "Lampiran terlalu besar (413). Coba gambar yang lebih kecil."
             429 -> "Kuota atau rate limit tercapai (429). Tunggu sebentar lalu coba lagi."
             in 500..599 -> "Provider sedang bermasalah (" + code + "). Coba lagi beberapa saat."
             else -> if (snippet.isNotEmpty()) "HTTP " + code + ": " + snippet else "HTTP " + code
         }
+    }
+
+    private fun budget(level: String): Int = when (level) {
+        "low" -> 2048
+        "high" -> 16384
+        else -> 8192
     }
 
     private fun open(
@@ -39,7 +53,7 @@ object ApiClient {
         val url = URL(baseUrl.trim().trimEnd('/') + path)
         return (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
-            readTimeout = 180000
+            readTimeout = 300000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
             if (apiKey.isNotBlank()) {
@@ -54,37 +68,118 @@ object ApiClient {
         }
     }
 
+    private fun dataUrl(mime: String, b64: String): String {
+        val m = if (mime.isBlank()) "image/jpeg" else mime
+        return "data:" + m + ";base64," + b64
+    }
+
+    private fun openAiMessages(messages: List<ChatMsg>): JSONArray {
+        val arr = JSONArray()
+        for (m in messages) {
+            val o = JSONObject().put("role", m.role)
+            if (m.images.isEmpty()) {
+                o.put("content", m.text)
+            } else {
+                val parts = JSONArray()
+                if (m.text.isNotBlank()) {
+                    parts.put(JSONObject().put("type", "text").put("text", m.text))
+                }
+                for ((mime, b64) in m.images) {
+                    parts.put(
+                        JSONObject().put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", dataUrl(mime, b64)))
+                    )
+                }
+                o.put("content", parts)
+            }
+            arr.put(o)
+        }
+        return arr
+    }
+
+    private fun anthropicMessages(messages: List<ChatMsg>): JSONArray {
+        val arr = JSONArray()
+        for (m in messages) {
+            val o = JSONObject().put("role", m.role)
+            if (m.images.isEmpty()) {
+                o.put("content", m.text)
+            } else {
+                val parts = JSONArray()
+                for ((mime, b64) in m.images) {
+                    parts.put(
+                        JSONObject().put("type", "image").put(
+                            "source",
+                            JSONObject().put("type", "base64")
+                                .put("media_type", if (mime.isBlank()) "image/jpeg" else mime)
+                                .put("data", b64)
+                        )
+                    )
+                }
+                if (m.text.isNotBlank()) parts.put(JSONObject().put("type", "text").put("text", m.text))
+                o.put("content", parts)
+            }
+            arr.put(o)
+        }
+        return arr
+    }
+
     fun streamChat(
         baseUrl: String,
         apiKey: String,
         model: String,
-        messages: List<Pair<String, String>>,
+        messages: List<ChatMsg>,
         temperature: Float,
-        anthropic: Boolean,
+        thinking: String,
+        provider: ProviderDef,
         handle: ApiHandle,
         onToken: (String) -> Unit,
+        onReasoning: (String) -> Unit,
         onDone: () -> Unit,
         onError: (String) -> Unit
     ) {
+        val anthropic = provider.anthropic
         Thread {
             var conn: HttpURLConnection? = null
             try {
-                val c = open(baseUrl, apiKey, anthropic, "/chat/completions")
+                val path = if (anthropic) "/messages" else "/chat/completions"
+                val c = open(baseUrl, apiKey, anthropic, path)
                 conn = c
                 handle.conn = c
                 c.requestMethod = "POST"
                 c.setRequestProperty("Accept", "text/event-stream")
                 c.doOutput = true
 
-                val arr = JSONArray()
-                for ((role, content) in messages) {
-                    arr.put(JSONObject().put("role", role).put("content", content))
+                val payload = JSONObject().put("model", model).put("stream", true)
+                val systemText = messages.firstOrNull { it.role == "system" }?.text
+                val rest = messages.filter { it.role != "system" }
+
+                if (anthropic) {
+                    if (!systemText.isNullOrBlank()) payload.put("system", systemText)
+                    payload.put("messages", anthropicMessages(rest))
+                    val want = thinking != "auto"
+                    var maxTokens = 8192
+                    if (want) {
+                        val b = budget(thinking)
+                        maxTokens = b + 4096
+                        payload.put(
+                            "thinking",
+                            JSONObject().put("type", "enabled").put("budget_tokens", b)
+                        )
+                        payload.put("temperature", 1.0)
+                    } else {
+                        payload.put("temperature", temperature.toDouble())
+                    }
+                    payload.put("max_tokens", maxTokens)
+                } else {
+                    payload.put("messages", openAiMessages(messages))
+                    payload.put("temperature", temperature.toDouble())
+                    if (thinking != "auto" && provider.reasoning == "effort") {
+                        payload.put("reasoning_effort", thinking)
+                    }
+                    if (thinking != "auto" && provider.id == "gemini") {
+                        payload.put("reasoning_effort", thinking)
+                    }
                 }
-                val payload = JSONObject()
-                    .put("model", model)
-                    .put("stream", true)
-                    .put("temperature", temperature.toDouble())
-                    .put("messages", arr)
 
                 c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
 
@@ -99,15 +194,19 @@ object ApiClient {
                 val ctype = c.contentType ?: ""
                 val reader = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8))
                 if (!ctype.contains("event-stream", ignoreCase = true)) {
-                    // Provider membalas JSON biasa, bukan SSE.
                     val whole = reader.use { it.readText() }
                     if (!handle.stopped) {
-                        val text = extractFullText(whole)
-                        if (text != null) onToken(text)
-                        if (text != null) onDone() else onError(plainError(whole))
+                        val r = extractReasoning(whole, anthropic)
+                        if (!r.isNullOrEmpty()) onReasoning(r)
+                        val text = extractFullText(whole, anthropic)
+                        if (text != null) {
+                            onToken(text)
+                            onDone()
+                        } else onError(plainError(whole))
                     }
                     return@Thread
                 }
+                var gotText = false
                 reader.use { r ->
                     while (true) {
                         val line = r.readLine() ?: break
@@ -116,10 +215,16 @@ object ApiClient {
                         val data = line.substring(5).trim()
                         if (data == "[DONE]") break
                         if (data.isEmpty()) continue
-                        parseDelta(data)?.let { tok -> if (tok.isNotEmpty()) onToken(tok) }
+                        val d = parseDelta(data, anthropic)
+                        if (d.reasoning != null) onReasoning(d.reasoning)
+                        if (d.text != null) {
+                            gotText = true
+                            if (d.text.isNotEmpty()) onToken(d.text)
+                        }
                     }
                 }
                 if (!handle.stopped) onDone()
+                if (!gotText) { /* provider menutup tanpa teks: biarkan kosong */ }
             } catch (e: Exception) {
                 if (!handle.stopped) {
                     onError("Gagal terhubung: " + (e.message ?: "jaringan bermasalah") + ". Periksa internet dan Base URL.")
@@ -130,25 +235,65 @@ object ApiClient {
         }.start()
     }
 
-    private fun parseDelta(data: String): String? = runCatching {
+    private data class Delta(val text: String?, val reasoning: String?)
+
+    private fun parseDelta(data: String, anthropic: Boolean): Delta = runCatching {
         val obj = JSONObject(data)
-        obj.optJSONArray("choices")?.let { choices ->
-            if (choices.length() > 0) {
-                val delta = choices.getJSONObject(0).optJSONObject("delta")
-                if (delta != null) return@runCatching delta.optString("content", "")
-                val msg = choices.getJSONObject(0).optJSONObject("message")
-                if (msg != null) return@runCatching msg.optString("content", "")
+        if (anthropic) {
+            val type = obj.optString("type", "")
+            if (type == "content_block_delta") {
+                val d = obj.optJSONObject("delta")
+                if (d != null) {
+                    when (d.optString("type")) {
+                        "thinking_delta" -> return@runCatching Delta(null, d.optString("thinking", ""))
+                        "text_delta" -> return@runCatching Delta(d.optString("text", ""), null)
+                    }
+                }
+            }
+            if (type == "content_block_start") {
+                val b = obj.optJSONObject("content_block")
+                if (b != null && b.optString("type") == "thinking") {
+                    return@runCatching Delta(null, b.optString("thinking", ""))
+                }
+            }
+            return@runCatching Delta(null, null)
+        }
+        val choices = obj.optJSONArray("choices")
+        if (choices != null && choices.length() > 0) {
+            val c0 = choices.getJSONObject(0)
+            val reason = c0.optJSONObject("delta")?.let { d ->
+                d.optString("reasoning_content", "").ifBlank { d.optString("reasoning", "") }
+            } ?: ""
+            val delta = c0.optJSONObject("delta")
+            if (delta != null) {
+                return@runCatching Delta(delta.optString("content", ""), reason.ifBlank { null })
+            }
+            val msg = c0.optJSONObject("message")
+            if (msg != null) {
+                val r = msg.optString("reasoning_content", "")
+                return@runCatching Delta(msg.optString("content", ""), r.ifBlank { null })
             }
         }
-        // Anthropic-style SSE event
+        // beberapa gateway mengirim {delta:{...}} langsung
         obj.optJSONObject("delta")?.let { d ->
-            if (d.optString("type") == "text_delta") return@runCatching d.optString("text", "")
+            if (d.optString("type") == "text_delta") return@runCatching Delta(d.optString("text", ""), null)
         }
-        ""
-    }.getOrNull()
+        Delta(null, null)
+    }.getOrDefault(Delta(null, null))
 
-    private fun extractFullText(body: String): String? = runCatching {
+    private fun extractFullText(body: String, anthropic: Boolean): String? = runCatching {
         val obj = JSONObject(body)
+        if (anthropic) {
+            val arr = obj.optJSONArray("content")
+            if (arr != null) {
+                val sb = StringBuilder()
+                for (i in 0 until arr.length()) {
+                    val part = arr.getJSONObject(i)
+                    if (part.optString("type") == "text") sb.append(part.optString("text", ""))
+                }
+                if (sb.isNotEmpty()) return@runCatching sb.toString()
+            }
+        }
         obj.optJSONArray("choices")?.let { choices ->
             if (choices.length() > 0) {
                 val c0 = choices.getJSONObject(0)
@@ -168,9 +313,23 @@ object ApiClient {
                 if (sb.isNotEmpty()) return@runCatching sb.toString()
             }
         }
-        val err = obj.optJSONObject("error")?.optString("message", "")
-        if (!err.isNullOrEmpty()) return@runCatching null
         null
+    }.getOrNull()
+
+    private fun extractReasoning(body: String, anthropic: Boolean): String? = runCatching {
+        val obj = JSONObject(body)
+        if (anthropic) {
+            val arr = obj.optJSONArray("content") ?: return@runCatching null
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) {
+                val part = arr.getJSONObject(i)
+                if (part.optString("type") == "thinking") sb.append(part.optString("thinking", ""))
+            }
+            return@runCatching if (sb.isEmpty()) null else sb.toString()
+        }
+        val msg = obj.optJSONArray("choices")?.takeIf { it.length() > 0 }?.getJSONObject(0)?.optJSONObject("message")
+        val r = msg?.optString("reasoning_content", "") ?: ""
+        if (r.isBlank()) null else r
     }.getOrNull()
 
     private fun plainError(body: String): String {
@@ -186,23 +345,26 @@ object ApiClient {
     ) {
         Thread {
             val started = System.currentTimeMillis()
-            try {
-                val c = open(baseUrl, apiKey, anthropic, "/models")
-                c.requestMethod = "GET"
-                val code = c.responseCode
-                val ms = System.currentTimeMillis() - started
-                if (code in 200..299) {
-                    runCatching { c.inputStream?.close() }
-                    callback("Terhubung · " + ms + " ms", true)
-                    return@Thread
+            if (!anthropic) {
+                try {
+                    val c = open(baseUrl, apiKey, false, "/models")
+                    c.requestMethod = "GET"
+                    val code = c.responseCode
+                    val ms = System.currentTimeMillis() - started
+                    if (code in 200..299) {
+                        runCatching { c.inputStream?.close() }
+                        callback("Terhubung · " + ms + " ms", true)
+                        return@Thread
+                    }
+                    runCatching { c.errorStream?.close() }
+                    runCatching { c.disconnect() }
+                } catch (e: Exception) {
+                    // lanjut ke uji chat
                 }
-                runCatching { c.errorStream?.close() }
-                runCatching { c.disconnect() }
-            } catch (e: Exception) {
-                // lanjut ke uji chat
             }
             try {
-                val c2 = open(baseUrl, apiKey, anthropic, "/chat/completions")
+                val path = if (anthropic) "/messages" else "/chat/completions"
+                val c2 = open(baseUrl, apiKey, anthropic, path)
                 c2.requestMethod = "POST"
                 c2.doOutput = true
                 val body = JSONObject()

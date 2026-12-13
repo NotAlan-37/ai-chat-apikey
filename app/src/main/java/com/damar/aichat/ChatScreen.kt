@@ -1,10 +1,18 @@
 package com.damar.aichat
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,13 +43,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +86,7 @@ import androidx.compose.ui.unit.sp
 fun ChatScreen(state: ChatState) {
     val p = ai()
     var showModels by remember { mutableStateOf(false) }
+    var artifact by remember { mutableStateOf<Pair<Piece, String>?>(null) }
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
 
@@ -102,10 +120,11 @@ fun ChatScreen(state: ChatState) {
                     items(state.messages, key = { it.id }) { msg ->
                         MessageItem(
                             msg = msg,
-                            providerName = Providers.byId(msg.providerId.ifBlank { state.providerId }).name,
+                            state = state,
                             isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
                             showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
                             onRegen = { state.regenerate() },
+                            onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -117,6 +136,11 @@ fun ChatScreen(state: ChatState) {
     }
 
     if (showModels) ModelPickerDialog(state = state, onDismiss = { showModels = false })
+
+    val art = artifact
+    if (art != null) {
+        ArtifactDialog(piece = art.first, msgId = art.second, state = state, onDismiss = { artifact = null })
+    }
 
     if (state.showKeyDialog) {
         AlertDialog(
@@ -236,19 +260,51 @@ private fun SuggestionCard(s: Suggestion, modifier: Modifier = Modifier, onClick
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(state: ChatState) {
     val p = ai()
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val borderColor by animateColorAsState(if (focused) p.accent.copy(alpha = 0.55f) else p.hair, tween(180), label = "composerBorder")
-    val canSend = state.draft.isNotBlank()
+    val canSend = state.draft.isNotBlank() || state.attachments.isNotEmpty()
+    var showAttach by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun ingest(uri: Uri) {
+        Attachments.load(context, uri) { att, err ->
+            if (att != null) state.addAttachment(att)
+            else if (!err.isNullOrBlank()) Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = cameraUri
+        if (ok && u != null) ingest(u)
+    }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) ingest(uri)
+    }
+    val pickDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) ingest(uri)
+    }
 
     Column(
         Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
     ) {
+        if (state.attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (att in state.attachments) {
+                    AttachmentChip(att) { state.removeAttachment(att.id) }
+                }
+            }
+        }
         Text(
             "Jawaban dari AI bisa salah — periksa info penting.",
             fontSize = 11.sp, color = p.muted, textAlign = TextAlign.Center,
@@ -264,7 +320,19 @@ private fun Composer(state: ChatState) {
                 Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                CircleIconButton(Icons.Rounded.Add, "Chat baru", onClick = { state.newChat() }, size = 36.dp)
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { showAttach = true },
+                            onLongClick = { state.newChat() }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Add, contentDescription = "Lampirkan foto atau file",
+                        tint = p.ink, modifier = Modifier.size(21.dp)
+                    )
+                }
                 Spacer(Modifier.width(4.dp))
                 Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     if (state.draft.isEmpty()) {
@@ -308,6 +376,111 @@ private fun Composer(state: ChatState) {
                 )
             }
         }
+    }
+
+    if (showAttach) {
+        AttachSheet(
+            onDismiss = { showAttach = false },
+            onCamera = {
+                showAttach = false
+                val u = Attachments.cameraUri(context)
+                cameraUri = u
+                takePicture.launch(u)
+            },
+            onGallery = {
+                showAttach = false
+                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onDocument = {
+                showAttach = false
+                pickDoc.launch(arrayOf("text/*", "application/json", "application/xml", "application/javascript", "application/pdf"))
+            }
+        )
+    }
+}
+
+@Composable
+private fun AttachmentChip(att: Attachment, onRemove: () -> Unit) {
+    val p = ai()
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(p.fill)
+            .padding(start = 10.dp, end = 3.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (att.isImage) Icons.Rounded.Image else Icons.Rounded.Description,
+            contentDescription = null, tint = p.muted, modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            att.name, fontSize = 12.sp, color = p.ink2,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp)
+        )
+        Spacer(Modifier.width(2.dp))
+        Box(
+            Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = p.muted, modifier = Modifier.size(13.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttachSheet(
+    onDismiss: () -> Unit,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    onDocument: () -> Unit
+) {
+    val p = ai()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 22.dp)
+        ) {
+            Text("Lampirkan", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Foto dikirim ke model sebagai gambar. File teks dibaca dan disisipkan ke pesan.",
+                fontSize = 12.5.sp, lineHeight = 18.sp, color = p.muted
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AttachOption("Kamera", Icons.Rounded.CameraAlt, Modifier.weight(1f), onCamera)
+                AttachOption("Galeri", Icons.Rounded.PhotoLibrary, Modifier.weight(1f), onGallery)
+                AttachOption("Dokumen", Icons.Rounded.Description, Modifier.weight(1f), onDocument)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachOption(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val p = ai()
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(p.fill)
+            .clickable(onClick = onClick).padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(p.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = p.accent, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
     }
 }
 

@@ -47,13 +47,15 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun MessageItem(
     msg: Msg,
-    providerName: String,
+    state: ChatState,
     isStreamingLast: Boolean,
     showRegen: Boolean,
     onRegen: () -> Unit,
+    onOpenArtifact: (Piece, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val p = ai()
+    val providerName = Providers.byId(msg.providerId.ifBlank { state.providerId }).name
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -102,13 +104,17 @@ fun MessageItem(
                     Text(providerName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(9.dp))
+                if (state.showReasoning && msg.reasoning.isNotBlank()) {
+                    ReasoningPanel(msg.reasoning, isStreamingLast && msg.content.isBlank(), msg.thinkMs)
+                    Spacer(Modifier.height(4.dp))
+                }
                 if (msg.content.isBlank()) {
                     TypingDots()
                 } else {
-                    MiniMarkdown(msg.content)
-                    if (isStreamingLast) {
-                        Spacer(Modifier.height(8.dp))
-                        TypingDots()
+                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                        for (piece in splitPieces(msg.content)) {
+                            PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
+                        }
                     }
                 }
                 if (msg.content.isNotBlank() && !isStreamingLast) {
@@ -123,6 +129,17 @@ fun MessageItem(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun PieceView(piece: Piece, msgId: String, state: ChatState, onOpen: (Piece, String) -> Unit) {
+    when (piece.kind) {
+        PieceKind.TEXT -> TextBlock(piece.body)
+        PieceKind.CODE -> CodeBlock(piece.body, piece.lang)
+        PieceKind.BLOB -> BlobCard(piece)
+        PieceKind.HTML -> HtmlCanvasCard(piece, onOpen = { onOpen(piece, msgId) })
+        PieceKind.WIDGET -> WidgetCard(piece, state, msgId, onOpen = { onOpen(piece, msgId) })
     }
 }
 

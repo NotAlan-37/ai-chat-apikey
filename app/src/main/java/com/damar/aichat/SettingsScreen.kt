@@ -61,6 +61,7 @@ fun SettingsScreen(state: ChatState) {
     var showProviders by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
+    var thinkingOpen by remember { mutableStateOf(false) }
     val versionName = remember {
         try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.5" } catch (e: Exception) { "0.1.5" }
     }
@@ -197,6 +198,46 @@ fun SettingsScreen(state: ChatState) {
             }
 
             item {
+                SectionLabel("Kemampuan AI")
+                GroupCard {
+                    NavRow(
+                        "Mode berpikir",
+                        subtitle = thinkingHint(prov),
+                        value = thinkingLabel(state.thinkingLevel),
+                        showDivider = true,
+                        onClick = { thinkingOpen = true }
+                    )
+                    SwitchRow(
+                        "Panel proses berpikir",
+                        "Tampilkan penalaran model sebelum jawaban",
+                        checked = state.showReasoning,
+                        onCheckedChange = { state.setShowReasoning(it) },
+                        showDivider = true
+                    )
+                    SwitchRow(
+                        "Blob teks & kode",
+                        "Panel teks dengan tombol salin dan unduh",
+                        checked = state.allowBlob,
+                        onCheckedChange = { state.setAllowBlob(it) },
+                        showDivider = true
+                    )
+                    SwitchRow(
+                        "Canvas HTML",
+                        "Halaman HTML tampil langsung di dalam chat",
+                        checked = state.allowHtml,
+                        onCheckedChange = { state.setAllowHtml(it) },
+                        showDivider = true
+                    )
+                    SwitchRow(
+                        "Widget interaktif",
+                        "AI menyusun widget DIL yang bisa diketuk dan digeser",
+                        checked = state.allowWidget,
+                        onCheckedChange = { state.setAllowWidget(it) }
+                    )
+                }
+            }
+
+            item {
                 SectionLabel("Aplikasi")
                 GroupCard {
                     NavRow("Nama kamu", value = state.userNameTxt.ifBlank { "Belum diisi" }, showDivider = true, onClick = { edit = EditTarget.NAME })
@@ -259,6 +300,8 @@ fun SettingsScreen(state: ChatState) {
         EditTarget.NONE -> {}
     }
 
+    if (thinkingOpen) ThinkingDialog(state, onDismiss = { thinkingOpen = false })
+
     if (showProviders) {
         ProviderPickerDialog(state, onDismiss = { showProviders = false })
     }
@@ -276,6 +319,68 @@ fun SettingsScreen(state: ChatState) {
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Batal", color = p.muted) } }
         )
     }
+}
+
+private fun thinkingLabel(level: String): String = when (level) {
+    "low" -> "Rendah"
+    "medium" -> "Sedang"
+    "high" -> "Tinggi"
+    else -> "Otomatis"
+}
+
+private fun thinkingHint(prov: ProviderDef): String = when (prov.reasoning) {
+    "native" -> "DeepSeek menampilkan penalaran asli (coba deepseek-reasoner)"
+    "anthropic" -> "Claude memakai thinking budget sesuai level"
+    "effort" -> "Dikirim sebagai reasoning_effort ke model yang mendukung"
+    else -> "Model diberi instruksi berpikir bertahap sebelum menjawab"
+}
+
+@Composable
+private fun ThinkingDialog(state: ChatState, onDismiss: () -> Unit) {
+    val p = ai()
+    val options = listOf(
+        "auto" to ("Otomatis" to "Serahkan ke model, tanpa pengaturan tambahan"),
+        "low" to ("Rendah" to "Cepat, penalaran singkat"),
+        "medium" to ("Sedang" to "Seimbang antara cepat dan teliti"),
+        "high" to ("Tinggi" to "Paling teliti, lebih lambat")
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = p.surface,
+        title = { Text("Mode berpikir", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+        text = {
+            Column {
+                Text(
+                    "Semakin tinggi, semakin banyak pertimbangan sebelum menjawab.",
+                    fontSize = 13.sp, lineHeight = 19.sp, color = p.muted
+                )
+                Spacer(Modifier.height(12.dp))
+                for ((id, item) in options) {
+                    val selected = state.thinkingLevel == id
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) p.accentSoft else p.surface)
+                            .clickable { state.setThinking(id); onDismiss() }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.first, fontSize = 14.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) p.accentInk else p.ink
+                            )
+                            Text(item.second, fontSize = 11.5.sp, color = p.muted)
+                        }
+                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.height(2.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup", color = p.muted) } }
+    )
 }
 
 @Composable

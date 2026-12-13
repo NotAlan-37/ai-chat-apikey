@@ -4,8 +4,10 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 
@@ -50,13 +52,25 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var convId: String? = null
         private set
+    var thinkingLevel by mutableStateOf(store.thinking)
+        private set
+    var showReasoning by mutableStateOf(store.showReasoning)
+        private set
+    var allowBlob by mutableStateOf(store.allowBlob)
+        private set
+    var allowHtml by mutableStateOf(store.allowHtml)
+        private set
+    var allowWidget by mutableStateOf(store.allowWidget)
+        private set
 
     val messages = mutableStateListOf<Msg>()
     val conversations = mutableStateListOf<Conversation>()
+    val attachments = mutableStateListOf<Attachment>()
 
     private var handle: ApiHandle? = null
     private var testToken = 0
     private val main = Handler(Looper.getMainLooper())
+    private val widgetVars = mutableMapOf<String, SnapshotStateMap<String, DilVal>>()
 
     init {
         conversations.addAll(store.loadConversations())
@@ -80,7 +94,6 @@ class ChatState(val store: Store) : ViewModel() {
 
     fun dismissKeyDialog() { showKeyDialog = false }
 
-    // ---------- draft composer ----------
     fun onDraft(v: String) { draft = v }
 
     override fun onCleared() {
@@ -147,6 +160,20 @@ class ChatState(val store: Store) : ViewModel() {
         store.themeMode = mode
     }
 
+    fun setThinking(level: String) {
+        thinkingLevel = level
+        store.thinking = level
+    }
+
+    fun setShowReasoning(v: Boolean) {
+        showReasoning = v
+        store.showReasoning = v
+    }
+
+    fun setAllowBlob(v: Boolean) { allowBlob = v; store.allowBlob = v }
+    fun setAllowHtml(v: Boolean) { allowHtml = v; store.allowHtml = v }
+    fun setAllowWidget(v: Boolean) { allowWidget = v; store.allowWidget = v }
+
     fun testConnection() {
         if (testing) return
         testing = true
@@ -163,16 +190,44 @@ class ChatState(val store: Store) : ViewModel() {
         }
     }
 
+    // ---------- lampiran ----------
+    fun addAttachment(a: Attachment) {
+        if (attachments.size >= 6) return
+        attachments.add(a)
+    }
+
+    fun removeAttachment(id: String) {
+        attachments.removeAll { it.id == id }
+    }
+
+    fun clearAttachments() { attachments.clear() }
+
+    // ---------- state widget ----------
+    fun dilVars(key: String, doc: DilDoc): SnapshotStateMap<String, DilVal> {
+        widgetVars[key]?.let { return it }
+        val map = mutableStateMapOf<String, DilVal>()
+        map.putAll(DilParser.initVars(doc))
+        widgetVars[key] = map
+        return map
+    }
+
     // ---------- chat ----------
     fun sendText(text: String) {
         val t = text.trim()
-        if (t.isEmpty() || streaming) return
+        if ((t.isEmpty() && attachments.isEmpty()) || streaming) return
         if (provider().requiresKey && apiKey.isBlank()) {
             showKeyDialog = true
             return
         }
-        messages.add(Msg(role = "user", content = t, providerId = providerId))
+        val atts = attachments.toList()
+        var bubble = t
+        if (atts.isNotEmpty()) {
+            val note = atts.joinToString("\n") { "📎 " + it.name }
+            bubble = if (t.isBlank()) note else t + "\n\n" + note
+        }
+        messages.add(Msg(role = "user", content = bubble, providerId = providerId, atts = atts))
         draft = ""
+        attachments.clear()
         sendInternal()
     }
 
@@ -193,37 +248,126 @@ class ChatState(val store: Store) : ViewModel() {
         messages.removeAll { it.id == msg.id }
     }
 
+    private fun apiText(m: Msg): String {
+        if (m.atts.isEmpty()) return m.content
+        val sb = StringBuilder(m.content)
+        for (a in m.atts) {
+            if (a.kind == "text" && a.text.isNotBlank()) {
+                sb.append("\n\n--- berkas: ").append(a.name).append(" ---\n").append(a.text)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun buildSystem(): String {
+        val sb = StringBuilder(systemPrompt)
+        val caps = capabilityInstructions()
+        if (caps.isNotBlank()) sb.append("\n\n").append(caps)
+        val p = provider()
+        if (p.reasoning == "prompt" && thinkingLevel != "auto") {
+            sb.append("\n\n").append(thinkingPrompt())
+        }
+        return sb.toString()
+    }
+
+    private fun thinkingPrompt(): String {
+        val depth = when (thinkingLevel) {
+            "low" -> "singkat dan langsung"
+            "high" -> "mendalam, pertimbangkan beberapa sudut pandang dan periksa ulang"
+            else -> "secukupnya, fokus pada langkah penting"
+        }
+        return "Sebelum menjawab, berpikirlah $depth. Tulis proses berpikir itu di dalam tag <thinking> dan </thinking>, " +
+            "lalu tulis jawaban final SETELAH tag penutup. Jangan pernah menyebut tag atau proses ini kepada pengguna."
+    }
+
+    private fun capabilityInstructions(): String {
+        val sb = StringBuilder()
+        sb.append("Kamu bisa menyisipkan blok khusus di jawabanmu. Gunakan hanya kalau benar-benar membantu, jangan menyebut nama blok ke pengguna.\n")
+        if (allowBlob) {
+            sb.append("- Teks atau kode panjang yang perlu disalin/diunduh: gunakan fence bertanda blob dengan title berisi nama berkas, contoh:\n")
+            sb.append("\u0060\u0060\u0060blob title=\"catatan.md\" lang=markdown\n...isi...\n\u0060\u0060\u0060\n")
+        }
+        if (allowHtml) {
+            sb.append("- Halaman HTML siap tampil (laporan, tabel, halaman sederhana): gunakan fence html dengan title nama berkas .html, isi HTML lengkap. Jangan pakai JavaScript untuk mengakses internet.\n")
+            sb.append("\u0060\u0060\u0060html title=\"laporan.html\"\n<!doctype html>...\n\u0060\u0060\u0060\n")
+        }
+        if (allowWidget) {
+            sb.append("- Widget interaktif ringan (DIL, BUKAN HTML): gunakan fence widget dengan title. Sintaks:\n")
+            sb.append("\u0060\u0060\u0060widget title=\"Kontrol\"\n")
+            sb.append("{@body const [count, setCount] = DIL.useState(0)}\n")
+            sb.append("<box border radius=\"2xl\" padding={3} gap={3}>\n")
+            sb.append("  <row justify=\"between\">**Judul**<badge color=\"success\">Aktif</badge></row>\n")
+            sb.append("  <title size=\"2xl\">{count}</title>\n")
+            sb.append("  <button onClick={() => setCount(count + 1)}>Tambah</button>\n")
+            sb.append("  <checkbox checked={true} onChange={setCount}>Pilihan</checkbox>\n")
+            sb.append("  <slider min={0} max={100} value={50} onChange={setCount} />\n")
+            sb.append("</box>\n\u0060\u0060\u0060\n")
+            sb.append("Tag: box row col grid grid-item title text badge button checkbox slider divider spacer. Atribut: border radius padding gap justify align columns size color weight variant background width height checked min max value. Jangan pakai HTML, map, loop, atau fetch di dalam widget.\n")
+        }
+        return sb.toString().trim()
+    }
+
     private fun sendInternal() {
         val streamOn = streamingOn
-        val pending = StringBuilder()
         val activeProvider = providerId
+        val p = provider()
+        val promptThink = p.reasoning == "prompt" && thinkingLevel != "auto"
+        val contentBuf = StringBuilder()
+        val reasoningBuf = StringBuilder()
+        val rawBuf = StringBuilder()
+        var thinkMs = 0L
+        val startedAt = System.currentTimeMillis()
+
         messages.add(Msg(role = "assistant", content = "", providerId = activeProvider))
         streaming = true
         val h = ApiHandle()
         handle = h
 
-        val history = mutableListOf<Pair<String, String>>()
-        if (systemPrompt.isNotBlank()) history.add(Pair("system", systemPrompt))
-        for (m in messages) {
-            if (m.role == "user" || m.role == "assistant") {
-                if (m.content.isNotBlank()) history.add(Pair(m.role, m.content))
+        val history = mutableListOf<ChatMsg>()
+        val sys = buildSystem()
+        if (sys.isNotBlank()) history.add(ChatMsg("system", sys))
+        val visible = messages.dropLast(1).filter { it.role == "user" || it.role == "assistant" }
+        for (m in visible) {
+            if (m.content.isBlank() && m.atts.isEmpty()) continue
+            val images = if (m.role == "user") m.atts.filter { it.isImage }.map { it.mime to it.base64 } else emptyList()
+            history.add(ChatMsg(m.role, apiText(m), images))
+        }
+
+        fun pushUi() {
+            main.post {
+                if (handle !== h) return@post
+                val idx = messages.lastIndex
+                if (idx >= 0 && messages[idx].role == "assistant") {
+                    val c = if (promptThink) contentBuf.toString() else contentBuf.toString()
+                    messages[idx] = messages[idx].copy(
+                        content = c,
+                        reasoning = reasoningBuf.toString().trim(),
+                        thinkMs = thinkMs
+                    )
+                }
             }
         }
 
         ApiClient.streamChat(
-            baseUrl, apiKey, model, history, temperature, provider().anthropic, h,
+            baseUrl, apiKey, model, history, temperature, thinkingLevel, p, h,
             onToken = { token ->
-                main.post {
-                    if (handle !== h) return@post
-                    if (streamOn) {
-                        val idx = messages.lastIndex
-                        if (idx >= 0 && messages[idx].role == "assistant") {
-                            messages[idx] = messages[idx].copy(content = messages[idx].content + token)
-                        }
-                    } else {
-                        pending.append(token)
-                    }
+                rawBuf.append(token)
+                if (promptThink) {
+                    val parts = splitThinking(rawBuf.toString())
+                    if (parts.third && thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
+                    contentBuf.setLength(0)
+                    contentBuf.append(parts.first)
+                    reasoningBuf.setLength(0)
+                    reasoningBuf.append(parts.second)
+                } else {
+                    contentBuf.append(token)
                 }
+                if (streamOn) pushUi()
+            },
+            onReasoning = { chunk ->
+                if (thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
+                if (!promptThink) reasoningBuf.append(chunk)
+                if (streamOn) pushUi()
             },
             onDone = {
                 main.post {
@@ -232,11 +376,16 @@ class ChatState(val store: Store) : ViewModel() {
                     handle = null
                     val idx = messages.lastIndex
                     if (idx >= 0 && messages[idx].role == "assistant") {
-                        val text = if (streamOn) messages[idx].content else pending.toString()
-                        if (text.isBlank()) {
+                        val finalContent = contentBuf.toString()
+                        if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
+                        if (finalContent.isBlank() && reasoningBuf.isBlank()) {
                             messages.removeAt(idx)
                         } else {
-                            messages[idx] = messages[idx].copy(content = text)
+                            messages[idx] = messages[idx].copy(
+                                content = finalContent,
+                                reasoning = reasoningBuf.toString().trim(),
+                                thinkMs = thinkMs
+                            )
                         }
                     }
                     saveCurrent()
@@ -248,12 +397,14 @@ class ChatState(val store: Store) : ViewModel() {
                     streaming = false
                     handle = null
                     val idx = messages.lastIndex
+                    val text = contentBuf.toString()
                     if (idx >= 0 && messages[idx].role == "assistant") {
-                        val text = if (streamOn) messages[idx].content else pending.toString()
-                        if (text.isBlank()) {
+                        if (text.isBlank() && reasoningBuf.isBlank()) {
                             messages[idx] = Msg(role = "error", content = err, providerId = activeProvider)
                         } else {
-                            messages[idx] = messages[idx].copy(content = text)
+                            messages[idx] = messages[idx].copy(
+                                content = text, reasoning = reasoningBuf.toString().trim(), thinkMs = thinkMs
+                            )
                             messages.add(Msg(role = "error", content = err, providerId = activeProvider))
                         }
                     } else {
@@ -272,14 +423,15 @@ class ChatState(val store: Store) : ViewModel() {
         streaming = false
         val idx = messages.lastIndex
         if (idx >= 0 && messages[idx].role == "assistant") {
-            if (messages[idx].content.isBlank()) messages.removeAt(idx)
-            else messages[idx] = messages[idx].copy(content = messages[idx].content + "\n\n_(dihentikan)_")
+            val m = messages[idx]
+            if (m.content.isBlank() && m.reasoning.isBlank()) messages.removeAt(idx)
+            else messages[idx] = m.copy(content = m.content + if (m.content.isBlank()) "" else "\n\n_(dihentikan)_")
         }
         saveCurrent()
     }
 
     fun saveCurrent() {
-        val snapshot = messages.filter { it.role != "error" && it.content.isNotBlank() }
+        val snapshot = messages.filter { it.role != "error" && (it.content.isNotBlank() || it.reasoning.isNotBlank()) }
         if (snapshot.isEmpty()) return
         val firstUser = snapshot.firstOrNull { it.role == "user" }?.content ?: "Chat baru"
         val title = firstUser.replace("\n", " ").take(46)
@@ -314,6 +466,8 @@ class ChatState(val store: Store) : ViewModel() {
         testStatus = ""
         convId = null
         messages.clear()
+        attachments.clear()
+        widgetVars.clear()
         draft = ""
         screen = "chat"
     }
@@ -329,6 +483,8 @@ class ChatState(val store: Store) : ViewModel() {
         if (c.model.isNotBlank()) model = c.model
         messages.clear()
         messages.addAll(c.messages)
+        attachments.clear()
+        widgetVars.clear()
         draft = ""
         screen = "chat"
     }
@@ -351,6 +507,8 @@ class ChatState(val store: Store) : ViewModel() {
         store.wipeAll()
         conversations.clear()
         messages.clear()
+        attachments.clear()
+        widgetVars.clear()
         convId = null
         draft = ""
         providerId = "deepseek"
@@ -358,8 +516,28 @@ class ChatState(val store: Store) : ViewModel() {
         systemPrompt = Providers.DEFAULT_SYSTEM_PROMPT
         userNameTxt = Providers.DEFAULT_USER_NAME
         streamingOn = true
+        thinkingLevel = "auto"
+        showReasoning = true
+        allowBlob = true
+        allowHtml = true
+        allowWidget = true
         themeMode = store.themeMode
         reloadProviderFields()
         screen = "chat"
+    }
+}
+
+private val openThinkRe = Regex("<thinking>", RegexOption.IGNORE_CASE)
+private val closeThinkRe = Regex("</thinking>", RegexOption.IGNORE_CASE)
+
+/** Pisahkan tag <thinking>...</thinking> dari jawaban. */
+fun splitThinking(raw: String): Triple<String, String, Boolean> {
+    val open = openThinkRe.find(raw) ?: return Triple(raw, "", true)
+    val after = raw.substring(open.range.last + 1)
+    val close = closeThinkRe.find(after)
+    return if (close == null) {
+        Triple("", after.trim(), false)
+    } else {
+        Triple(after.substring(close.range.last + 1).trimStart(), after.substring(0, close.range.first).trim(), true)
     }
 }

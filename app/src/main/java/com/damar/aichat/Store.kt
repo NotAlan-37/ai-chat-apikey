@@ -19,7 +19,11 @@ data class ProviderDef(
     val defaultBase: String,
     val models: List<String>,
     val requiresKey: Boolean = true,
-    val anthropic: Boolean = false
+    val anthropic: Boolean = false,
+    /** cara meminta penalaran: "native", "anthropic", "effort", "prompt" */
+    val reasoning: String = "prompt",
+    /** model yang mendukung gambar (multimodal) */
+    val images: Boolean = true
 )
 
 object Providers {
@@ -29,27 +33,43 @@ object Providers {
 
     val list: List<ProviderDef> = listOf(
         ProviderDef("deepseek", "DeepSeek", "https://api.deepseek.com/v1",
-            listOf("deepseek-chat", "deepseek-reasoner")),
+            listOf("deepseek-chat", "deepseek-reasoner"), reasoning = "native"),
         ProviderDef("openai", "OpenAI", "https://api.openai.com/v1",
-            listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini")),
+            listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"), reasoning = "effort"),
         ProviderDef("gemini", "Gemini",
             "https://generativelanguage.googleapis.com/v1beta/openai",
-            listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")),
+            listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"), reasoning = "prompt"),
         ProviderDef("claude", "Claude", "https://api.anthropic.com/v1",
             listOf("claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-7"),
-            anthropic = true),
+            anthropic = true, reasoning = "anthropic"),
         ProviderDef("custom", "Server sendiri", "http://192.168.1.10:11434/v1",
-            listOf("llama3.1", "qwen2.5"), requiresKey = false)
+            listOf("llama3.1", "qwen2.5"), requiresKey = false, reasoning = "prompt", images = false)
     )
 
     fun byId(id: String): ProviderDef = list.firstOrNull { it.id == id } ?: list.first()
+}
+
+/** Lampiran di composer. Gambar hanya hidup selama sesi (tidak disimpan). */
+data class Attachment(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val mime: String = "",
+    val kind: String = "text",
+    val text: String = "",
+    val base64: String = "",
+    val bytes: Int = 0
+) {
+    val isImage: Boolean get() = kind == "image"
 }
 
 data class Msg(
     val id: String = UUID.randomUUID().toString(),
     val role: String,
     val content: String,
-    val providerId: String = ""
+    val providerId: String = "",
+    val reasoning: String = "",
+    val thinkMs: Long = 0L,
+    val atts: List<Attachment> = emptyList()
 )
 
 data class Conversation(
@@ -162,6 +182,27 @@ class Store(context: Context) {
         get() = prefs.getString("theme_mode", "system") ?: "system"
         set(v) { prefs.edit().putString("theme_mode", v).apply() }
 
+    /** "auto" | "low" | "medium" | "high" */
+    var thinking: String
+        get() = prefs.getString("thinking", "auto") ?: "auto"
+        set(v) { prefs.edit().putString("thinking", v).apply() }
+
+    var showReasoning: Boolean
+        get() = prefs.getBoolean("show_reasoning", true)
+        set(v) { prefs.edit().putBoolean("show_reasoning", v).apply() }
+
+    var allowBlob: Boolean
+        get() = prefs.getBoolean("allow_blob", true)
+        set(v) { prefs.edit().putBoolean("allow_blob", v).apply() }
+
+    var allowHtml: Boolean
+        get() = prefs.getBoolean("allow_html", true)
+        set(v) { prefs.edit().putBoolean("allow_html", v).apply() }
+
+    var allowWidget: Boolean
+        get() = prefs.getBoolean("allow_widget", true)
+        set(v) { prefs.edit().putBoolean("allow_widget", v).apply() }
+
     fun loadConversations(): MutableList<Conversation> {
         val out = mutableListOf<Conversation>()
         val raw = prefs.getString("conversations", "") ?: ""
@@ -179,7 +220,9 @@ class Store(context: Context) {
                             id = m.optString("id", "m" + i + "_" + j),
                             role = m.optString("role", "user"),
                             content = m.optString("content", ""),
-                            providerId = m.optString("provider", o.optString("provider", ""))
+                            providerId = m.optString("provider", o.optString("provider", "")),
+                            reasoning = m.optString("reasoning", ""),
+                            thinkMs = m.optLong("thinkMs", 0L)
                         ))
                     }
                 }
@@ -229,6 +272,8 @@ class Store(context: Context) {
                         .put("role", m.role)
                         .put("content", m.content)
                         .put("provider", m.providerId)
+                        .put("reasoning", m.reasoning)
+                        .put("thinkMs", m.thinkMs)
                 )
             }
             arr.put(
