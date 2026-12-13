@@ -259,7 +259,7 @@ class Store(context: Context) {
             } catch (e: Exception) { out.clear() }
         }
         if (out.isEmpty()) {
-            out = Providers.defaults { id, def -> getBase(id, def) }
+            out.addAll(Providers.defaults { id, def -> getBase(id, def) })
             for (c in out) {
                 val saved = getModel(c.id, "")
                 if (saved.isNotBlank()) c.models.add(ModelConfig(saved))
