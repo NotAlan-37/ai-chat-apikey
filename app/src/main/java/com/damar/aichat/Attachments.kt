@@ -1,0 +1,92 @@
+package com.damar.aichat
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+object Attachments {
+    private const val MAX_TEXT = 1_000_000
+    private const val MAX_IMAGE = 1536
+
+    fun cameraUri(context: Context): Uri {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val f = File(dir, "foto-" + System.currentTimeMillis() + ".jpg")
+        return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", f)
+    }
+
+    fun displayName(context: Context, uri: Uri): String {
+        var name = uri.lastPathSegment ?: "berkas"
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: name
+            }
+        }
+        return name.substringAfterLast('/')
+    }
+
+    fun load(context: Context, uri: Uri, onResult: (Attachment?, String?) -> Unit) {
+        Thread {
+            var att: Attachment? = null
+            var err: String? = null
+            try {
+                val mime = context.contentResolver.getType(uri) ?: ""
+                val name = displayName(context, uri)
+                if (mime.startsWith("image/")) {
+                    val bmp = readScaled(context, uri)
+                    if (bmp == null) {
+                        err = "Gambar tidak bisa dibaca."
+                    } else {
+                        val out = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                        val bytes = out.toByteArray()
+                        att = Attachment(
+                            name = name, mime = "image/jpeg", kind = "image",
+                            base64 = Base64.encodeToString(bytes, Base64.NO_WRAP), bytes = bytes.size
+                        )
+                    }
+                } else if (mime == "application/pdf" || name.lowercase().endsWith(".pdf")) {
+                    err = "PDF belum didukung. Kirim teksnya atau ubah dulu jadi gambar."
+                } else {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null) err = "Berkas tidak bisa dibaca."
+                    else if (bytes.size > MAX_TEXT) err = "Berkas terlalu besar (maks 1 MB untuk teks)."
+                    else if (bytes.any { it == 0.toByte() }) err = "Berkas ini bukan teks. Hanya gambar dan berkas teks yang didukung."
+                    else {
+                        att = Attachment(
+                            name = name, mime = mime.ifBlank { "text/plain" }, kind = "text",
+                            text = String(bytes, Charsets.UTF_8), bytes = bytes.size
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                err = "Gagal membaca berkas: " + (e.message ?: "tidak diketahui")
+            }
+            Handler(Looper.getMainLooper()).post { onResult(att, err) }
+        }.start()
+    }
+
+    private fun readScaled(context: Context, uri: Uri): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        val w = opts.outWidth
+        val h = opts.outHeight
+        if (w <= 0 || h <= 0) return null
+        var sample = 1
+        while (w / sample > MAX_IMAGE * 2 || h / sample > MAX_IMAGE * 2) sample *= 2
+        val dec = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, dec) } ?: return null
+        val max = Math.max(bmp.width, bmp.height)
+        if (max <= MAX_IMAGE) return bmp
+        val scale = MAX_IMAGE.toFloat() / max
+        return Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+    }
+}
