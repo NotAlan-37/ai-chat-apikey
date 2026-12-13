@@ -347,6 +347,7 @@ private fun ThemeSegmented(current: String, onPick: (String) -> Unit) {
     }
 }
 
+@Composable
 private fun EditPromptDialog(state: ChatState, onDismiss: () -> Unit) {
     val p = ai()
     var text by remember { mutableStateOf(state.systemPrompt) }
