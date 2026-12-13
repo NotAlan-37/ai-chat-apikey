@@ -12,6 +12,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+androidx.compose.foundation.combinedClickable
+androidx.compose.material3.DropdownMenu
+androidx.compose.material3.DropdownMenuItem
+androidx.compose.material.icons.rounded.MoreVert
+androidx.compose.foundation.ExperimentalFoundationApi
+androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -199,11 +205,13 @@ fun HtmlCanvasCard(piece: Piece, onOpen: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val p = ai()
     val ctx = LocalContext.current
     var showCode by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         if (uri != null) {
             runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(piece.body.toByteArray(Charsets.UTF_8)) } }
@@ -214,49 +222,62 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
     val parsed = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
     if (parsed != null && parsed.roots.isNotEmpty()) lastDoc = parsed
     val doc = parsed ?: lastDoc
-    val live = doc?.interactive == true
     val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier.fillMaxWidth().clip(shape).background(p.surface)
-            .border(1.dp, p.accent.copy(alpha = 0.22f), shape)
-    ) {
-        when {
-            showCode -> WidgetSource(piece)
-            doc == null || doc.roots.isEmpty() -> Column(Modifier.padding(14.dp)) {
-                Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
-                Spacer(Modifier.height(3.dp))
-                Text("Format DIL tidak dikenali. Lihat kodenya untuk memeriksa.", fontSize = 12.sp, color = p.muted)
-            }
-            else -> {
-                DilWidget(doc, state.dilVars(msgId + "#" + piece.index, doc), Modifier.fillMaxWidth().padding(14.dp))
-                if (!piece.closed) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TypingDots()
-                        Spacer(Modifier.width(7.dp))
-                        Text("Menyusun widget…", fontSize = 11.5.sp, color = p.muted)
+
+    Box(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(p.surface)
+                .combinedClickable(onClick = { if (doc != null && doc.interactive == true) { /* klik widget tak diintersep */ } }, onLongClick = { menu = true })
+        ) {
+            when {
+                showCode -> WidgetSource(piece)
+                doc == null || doc.roots.isEmpty() -> Column(Modifier.padding(14.dp)) {
+                    Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
+                    Spacer(Modifier.height(3.dp))
+                    Text("Format DIL tidak dikenali. Tekan lama untuk memeriksa kodenya.", fontSize = 12.sp, color = p.muted)
+                }
+                else -> {
+                    DilWidget(doc, state.dilVars(msgId + "#" + piece.index, doc), Modifier.fillMaxWidth())
+                    if (!piece.closed) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 2.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TypingDots()
+                            Spacer(Modifier.width(7.dp))
+                            Text("Menyusun widget…", fontSize = 11.5.sp, color = p.muted)
+                        }
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (showCode) "Kembali ke widget" else "Lihat sumber DIL",
-                fontSize = 11.5.sp, color = p.accent, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).clickable { showCode = !showCode }.padding(vertical = 10.dp)
+        // menu titik tiga kecil di pojok, hanya terlihat jelas saat widget jadi
+        if (!showCode) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(CircleShape)
+                    .background(p.bg.copy(alpha = 0.72f))
+                    .clickable { menu = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Menu widget", tint = p.muted, modifier = Modifier.size(14.dp))
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (showCode) "Kembali ke widget" else "Lihat sumber DIL", fontSize = 14.sp, color = p.ink) },
+                onClick = { showCode = !showCode; menu = false }
             )
-            if (doc != null && !showCode) {
-                Text(
-                    if (live) "interaktif" else "statis",
-                    fontSize = 10.sp, color = p.muted, modifier = Modifier.padding(end = 8.dp)
-                )
-            }
-            CardIcon(Icons.Rounded.Download, "Unduh") {
-                if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
-            }
-            CardIcon(Icons.Rounded.OpenInFull, "Perbesar", onOpen)
+            DropdownMenuItem(
+                text = { Text("Unduh", fontSize = 14.sp, color = p.ink) },
+                onClick = {
+                    menu = false
+                    if (!Downloads.save(ctx, piece.fileName(), "text/plain", piece.body)) launcher.launch(piece.fileName())
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Perbesar", fontSize = 14.sp, color = p.ink) },
+                onClick = { menu = false; onOpen() }
+            )
         }
     }
 }

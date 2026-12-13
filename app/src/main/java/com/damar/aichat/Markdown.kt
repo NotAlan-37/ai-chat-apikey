@@ -2,6 +2,7 @@ package com.damar.aichat
 
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -53,8 +54,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -192,14 +196,20 @@ fun MessageItem(
                     Spacer(Modifier.height(4.dp))
                 }
                 if (msg.content.isBlank()) {
-                    if (msg.status.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ToolPulse()
-                            Spacer(Modifier.width(8.dp))
-                            Text(msg.status, fontSize = 12.5.sp, color = p.muted)
+                    Crossfade(
+                        targetState = if (msg.status.isNotBlank()) msg.status else "dots",
+                        animationSpec = tween(260),
+                        label = "status"
+                    ) { key ->
+                        if (key == "dots") {
+                            TypingDots()
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ToolPulse()
+                                Spacer(Modifier.width(8.dp))
+                                Text(key, fontSize = 12.5.sp, color = p.muted)
+                            }
                         }
-                    } else {
-                        TypingDots()
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -363,7 +373,7 @@ fun TextBlock(segment: String) {
                 is MdBlock.Gap -> Spacer(Modifier.height(7.dp))
                 is MdBlock.Heading -> {
                     Text(
-                        inlineAnnotated(block.text, p.fill, p.ink),
+                        inlineAnnotated(block.text, p.fill, p.ink, p.accent),
                         fontSize = when (block.level) {
                             1 -> 20.sp
                             2 -> 18.sp
@@ -383,25 +393,25 @@ fun TextBlock(segment: String) {
                     Text("•", fontSize = 15.5.sp, lineHeight = 24.sp, color = p.muted)
                     Spacer(Modifier.width(9.dp))
                     SelectionContainer(Modifier.weight(1f)) {
-                        Text(inlineAnnotated(block.text, p.fill, p.ink), fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink)
+                        Text(inlineAnnotated(block.text, p.fill, p.ink, p.accent), fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink)
                     }
                 }
                 is MdBlock.Numbered -> Row(Modifier.fillMaxWidth().padding(start = 2.dp, top = 1.dp, bottom = 1.dp)) {
                     Text(block.marker + ".", fontSize = 15.5.sp, lineHeight = 24.sp, color = p.muted, modifier = Modifier.width(22.dp))
                     SelectionContainer(Modifier.weight(1f)) {
-                        Text(inlineAnnotated(block.text, p.fill, p.ink), fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink)
+                        Text(inlineAnnotated(block.text, p.fill, p.ink, p.accent), fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink)
                     }
                 }
                 is MdBlock.Quote -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp)) {
                     Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(p.accent.copy(alpha = 0.45f)))
                     Spacer(Modifier.width(11.dp))
                     SelectionContainer(Modifier.weight(1f)) {
-                        Text(inlineAnnotated(block.text, p.fill, p.ink2), fontSize = 15.sp, lineHeight = 23.sp, color = p.ink2)
+                        Text(inlineAnnotated(block.text, p.fill, p.ink2, p.accent), fontSize = 15.sp, lineHeight = 23.sp, color = p.ink2)
                     }
                 }
                 is MdBlock.Paragraph -> SelectionContainer {
                     Text(
-                        inlineAnnotated(block.text, p.fill, p.ink),
+                        inlineAnnotated(block.text, p.fill, p.ink, p.accent),
                         fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
@@ -411,10 +421,60 @@ fun TextBlock(segment: String) {
     }
 }
 
-fun inlineAnnotated(line: String, codeBg: Color, ink: Color): AnnotatedString {
+fun inlineAnnotated(line: String, codeBg: Color, ink: Color, linkColor: Color = ink): AnnotatedString {
     return buildAnnotatedString {
         var i = 0
         while (i < line.length) {
+            // [label](url)
+            if (line[i] == '[') {
+                val close = line.indexOf("](", i + 1)
+                if (close > i) {
+                    val urlStart = close + 2
+                    val urlEnd = line.indexOf(')', urlStart)
+                    if (urlEnd > urlStart) {
+                        val label = line.substring(i + 1, close)
+                        val url = line.substring(urlStart, urlEnd).trim()
+                        if (label.isNotBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                            withLink(
+                                LinkAnnotation.Url(
+                                    url,
+                                    TextLinkStyles(
+                                        style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                                    )
+                                )
+                            ) {
+                                appendInline(label, codeBg, ink)
+                            }
+                            i = urlEnd + 1
+                            continue
+                        }
+                    }
+                }
+            }
+            // bare URL
+            if ((line.startsWith("http://", i) || line.startsWith("https://", i)) &&
+                (i == 0 || !line[i - 1].isLetterOrDigit() && line[i - 1] != '/')) {
+                var end = i
+                while (end < line.length && !line[end].isWhitespace() && line[end] !in ")\u300b") end++
+                if (end > i) {
+                    var url = line.substring(i, end)
+                    while (url.endsWith(")")) url = url.dropLast(1)
+                    if (url.isNotEmpty()) {
+                        withLink(
+                            LinkAnnotation.Url(
+                                url,
+                                TextLinkStyles(
+                                    style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                                )
+                            )
+                        ) {
+                            append(url)
+                        }
+                        i += url.length
+                        continue
+                    }
+                }
+            }
             if (line.startsWith("**", i)) {
                 val end = line.indexOf("**", i + 2)
                 if (end > i + 1) {

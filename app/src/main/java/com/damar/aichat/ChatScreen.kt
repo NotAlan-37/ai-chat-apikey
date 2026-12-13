@@ -134,6 +134,7 @@ fun ChatScreen(state: ChatState) {
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     items(state.messages, key = { it.id }) { msg ->
+                        Column(Modifier.animateItem()) {
                         MessageItem(
                             msg = msg,
                             state = state,
@@ -146,6 +147,7 @@ fun ChatScreen(state: ChatState) {
                             onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
                             modifier = Modifier
                         )
+                        }
                     }
                 }
             }

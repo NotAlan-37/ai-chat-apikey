@@ -1,6 +1,7 @@
 package com.damar.aichat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -30,11 +31,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,7 +75,7 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
     if (open || scrim > 0.01f) {
         Box(Modifier.fillMaxSize().zIndex(20f)) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f * scrim))
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * scrim))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -88,35 +89,55 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
             ) {
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Riwayat", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                        Text("Riwayat", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = p.ink)
                         Spacer(Modifier.weight(1f))
                         Box(
-                            Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onClose),
+                            Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClose),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.muted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.muted, modifier = Modifier.size(17.dp))
                         }
                     }
+
                     if (state.conversations.isEmpty()) {
                         Column(
-                            Modifier.fillMaxSize().padding(24.dp),
+                            Modifier.weight(1f).fillMaxWidth().padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text("Belum ada percakapan", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
-                            Spacer(Modifier.height(4.dp))
-                            Text("Chat yang kamu mulai muncul di sini.", fontSize = 12.5.sp, color = p.muted)
+                            Box(
+                                Modifier.size(52.dp).clip(CircleShape).background(p.fill),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = p.muted, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("Belum ada percakapan", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                            Spacer(Modifier.height(3.dp))
+                            Text("Chat yang kamu mulai muncul di sini.", fontSize = 12.sp, color = p.muted)
                         }
                     } else {
                         LazyColumn(
                             Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
                         ) {
+                            var lastGroup = ""
                             items(state.conversations, key = { it.id }) { conv ->
+                                val group = dateGroup(conv.updatedAt)
+                                val showLabel = group != lastGroup
+                                lastGroup = group
+                                if (showLabel) {
+                                    Text(
+                                        group,
+                                        fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                                        color = p.muted,
+                                        modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 6.dp)
+                                    )
+                                }
+                                Column(Modifier.animateItem()) {
                                 DrawerRow(
                                     conv = conv,
                                     current = conv.id == state.convId,
@@ -124,18 +145,21 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
                                     onOpen = { state.openConversation(conv); onClose() },
                                     onDelete = { pendingDelete = conv }
                                 )
+                                }
                             }
                         }
                     }
-                    Button(
-                        onClick = { state.newChat(); onClose() },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = Color.White),
-                        modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 14.dp).height(46.dp)
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)
+                            .clip(RoundedCornerShape(14.dp)).background(p.accent)
+                            .clickable { state.newChat(); onClose() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Chat baru", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Chat baru", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }
             }
@@ -165,38 +189,56 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
 @Composable
 private fun DrawerRow(conv: Conversation, current: Boolean, providerName: String, onOpen: () -> Unit, onDelete: () -> Unit) {
     val p = ai()
-    val date = remember(conv.updatedAt) { formatRelativeDate(conv.updatedAt) }
+    val time = remember(conv.updatedAt) { formatRelativeDate(conv.updatedAt) }
+    val bg by animateColorAsState(
+        if (current) p.accentSoft else Color.Transparent,
+        tween(220), label = "rowBg"
+    )
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (current) p.accentSoft else p.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(bg)
             .clickable(onClick = onOpen)
-            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 6.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(7.dp).background(if (current) p.accent else p.fill2, CircleShape))
-        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.width(3.dp).height(34.dp)
+                .background(if (current) p.accent else Color.Transparent, RoundedCornerShape(2.dp))
+        )
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                conv.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink,
+                conv.title, fontSize = 14.5.sp, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (current) p.ink else p.ink2,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(1.dp))
             Text(
                 providerName + " · " + conv.model,
-                fontSize = 11.5.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
+                fontSize = 11.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(date, fontSize = 10.5.sp, color = p.muted)
-            Box(
-                Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Hapus", tint = p.muted.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
-            }
+        Spacer(Modifier.width(8.dp))
+        Text(time, fontSize = 10.5.sp, color = p.muted)
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Delete, contentDescription = "Hapus", tint = p.muted.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
         }
     }
+}
+
+private fun dateGroup(ts: Long): String {
+    if (ts <= 0L) return "Sebelumnya"
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = ts }
+    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    if (sameDay) return "Hari ini"
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val wasYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) && yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    if (wasYesterday) return "Kemarin"
+    return SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(Date(ts))
 }
 
 private fun formatRelativeDate(ts: Long): String {
