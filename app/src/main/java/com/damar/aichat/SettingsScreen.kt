@@ -92,7 +92,7 @@ fun SettingsScreen(state: ChatState) {
                         "Otomatis uji semua model",
                         subtitle = "Setelah provider disimpan, model diuji satu per satu",
                         checked = state.autoTest,
-                        onCheckedChange = { state.setAutoTest(it) }
+                        onCheckedChange = { state.applyAutoTest(it) }
                     )
                 }
             }
