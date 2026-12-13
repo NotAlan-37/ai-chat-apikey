@@ -93,12 +93,24 @@ fun ChatScreen(state: ChatState) {
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
 
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            follow = false
+        } else {
+            val info = listState.layoutInfo
+            val lv = info.visibleItemsInfo.lastOrNull()
+            if (lv != null && lv.index >= state.messages.size - 1 &&
+                lv.offset + lv.size <= info.viewportEndOffset + 8
+            ) follow = true
+        }
+    }
+    LaunchedEffect(state.streaming) {
+        if (state.streaming) follow = true
+    }
     LaunchedEffect(state.messages.size, last?.content?.length) {
-        if (state.messages.isNotEmpty()) {
-            val visible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            if (visible >= state.messages.size - 2) {
-                listState.scrollToItem(state.messages.size - 1)
-            }
+        if (follow && state.messages.isNotEmpty()) {
+            listState.scrollToItem(state.messages.size - 1, 100000)
         }
     }
 
@@ -128,7 +140,7 @@ fun ChatScreen(state: ChatState) {
                             showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
                             onRegen = { state.regenerate() },
                             onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier
                         )
                     }
                 }

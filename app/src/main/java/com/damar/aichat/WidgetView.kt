@@ -23,6 +23,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -346,10 +350,16 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
         "slider" -> {
             val min = numAttr(el, "min", 0f, ctx)
             val max = numAttr(el, "max", 100f, ctx)
-            val value = numAttr(el, "value", min, ctx).coerceIn(min, max)
+            val bound = isExpr(el.attrs["value"])
+            val local = remember(el) { mutableStateOf(numAttr(el, "value", min, ctx)) }
+            val rawValue = if (bound) numAttr(el, "value", min, ctx) else local.value
+            val value = rawValue.coerceIn(min, max)
             Slider(
                 value = value,
-                onValueChange = { runHandler(el, "onChange", ctx, DilVal.Num(it.toDouble())) },
+                onValueChange = {
+                    if (!bound) local.value = it
+                    runHandler(el, "onChange", ctx, DilVal.Num(it.toDouble()))
+                },
                 valueRange = min..(if (max <= min) min + 1f else max),
                 colors = SliderDefaults.colors(
                     thumbColor = p.ink,

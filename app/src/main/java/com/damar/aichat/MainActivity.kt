@@ -37,16 +37,10 @@ fun AiApp(store: Store) {
     }
     AiTheme(dark = dark) {
         SyncSystemBars(dark)
-        Crossfade(
-            targetState = vm.screen,
-            animationSpec = tween(220),
-            label = "screen"
-        ) { scr ->
-            when (scr) {
-                "settings" -> SettingsScreen(vm)
-                "history" -> HistoryScreen(vm)
-                else -> ChatScreen(vm)
-            }
+        when (vm.screen) {
+            "settings" -> SettingsScreen(vm)
+            "history" -> HistoryScreen(vm)
+            else -> ChatScreen(vm)
         }
     }
 }
