@@ -287,7 +287,7 @@ class ChatState(val store: Store) : ViewModel() {
         pool.shutdown()
     }
 
-    fun setAutoTest(v: Boolean) {
+    fun applyAutoTest(v: Boolean) {
         autoTest = v
         store.autoTestModels = v
     }
