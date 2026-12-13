@@ -401,6 +401,33 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
             )
         }
 
+        "progress", "bar" -> {
+            val pmin = numAttr(el, "min", 0f, ctx)
+            val pmax = numAttr(el, "max", 100f, ctx)
+            val pval = numAttr(el, "value", 0f, ctx).coerceIn(pmin, pmax)
+            val pct = if (pmax > pmin) ((pval - pmin) / (pmax - pmin)).coerceIn(0f, 1f) else 0f
+            val label = strAttr(el, "label", ctx)
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                if (!label.isNullOrBlank()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, fontSize = 13.sp, color = ctx.muted)
+                        Text(
+                            fmtNum((pct * 100f).toDouble()) + "%",
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ctx.ink
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                }
+                Box(
+                    Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(ctx.track)
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(pct).height(8.dp).clip(RoundedCornerShape(50)).background(ctx.ink)
+                    )
+                }
+            }
+        }
+
         "divider", "hr" -> HorizontalDivider(color = ctx.hair, modifier = Modifier.padding(vertical = 2.dp))
 
         "spacer" -> Spacer(Modifier.height(if (gap > 0.dp) gap else (numAttr(el, "height", 2f, ctx) * 4f).dp))
