@@ -198,7 +198,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 else -> Alignment.CenterVertically
             }
             Row(
-                modifier.then(sizeModifier(el, ctx)).padding(pad),
+                modifier.fillMaxWidth().then(sizeModifier(el, ctx)).padding(pad),
                 horizontalArrangement = arr,
                 verticalAlignment = vAlign
             ) {
