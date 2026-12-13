@@ -70,6 +70,8 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var autoTest by mutableStateOf(store.autoTestModels)
         private set
+    var allowWebSearch by mutableStateOf(store.allowWebSearch)
+        private set
     var fetchingModels by mutableStateOf(false)
         private set
     var modelTestStatus by mutableStateOf("")
@@ -345,6 +347,11 @@ class ChatState(val store: Store) : ViewModel() {
 
     fun applyBlob(v: Boolean) { allowBlob = v; store.allowBlob = v }
     fun applyHtml(v: Boolean) { allowHtml = v; store.allowHtml = v }
+    fun applyWebSearch(v: Boolean) {
+        allowWebSearch = v
+        store.allowWebSearch = v
+    }
+
     fun applyWidget(v: Boolean) { allowWidget = v; store.allowWidget = v }
 
     fun testConnection() {
@@ -476,6 +483,16 @@ class ChatState(val store: Store) : ViewModel() {
         return sb.toString()
     }
 
+    /** Baris "@@web topik@@" dari jawaban model; null kalau tidak ada. */
+    private fun webQuery(text: String): String? {
+        val m = Regex("@@web\\s*([^@\\n]{1,180})@@").find(text) ?: return null
+        val q = m.groupValues[1].trim()
+        return q.ifBlank { null }
+    }
+
+    private fun stripWebMarkers(text: String): String =
+        text.replace(Regex("@@web[^@\n]{0,180}@@"), "").replace(Regex("\n{3,}"), "\n\n").trim()
+
     private fun buildSystem(): String {
         val sb = StringBuilder(
             "Kamu TIDAK punya akses ke berkas, folder, kamera, atau internet di perangkat pengguna. " +
@@ -531,6 +548,10 @@ class ChatState(val store: Store) : ViewModel() {
             sb.append("Tag: box row col grid grid-item title text badge button checkbox slider progress divider spacer. Atribut: border radius padding gap justify align columns size color weight variant background width height checked min max value step label. Jangan pakai HTML, map, loop, atau fetch di dalam widget.\n")
             sb.append("ATURAN PENTING: tulis deklarasi state HANYA satu per baris dengan format {@body const [nama, setNama] = DIL.useState(nilai)}. Jangan membuat objek {}, fungsi dengan kurung kurawal, JSON.stringify, map, loop, if, atau push. Nilai awal harus angka, teks, atau true/false sederhana.\n")
         }
+        if (allowWebSearch) {
+            sb.append("- Kamu punya akses pencarian web. Kalau butuh informasi terbaru, fakta yang bisa berubah, atau pengguna meminta, jangan menjawab dari ingatan. Tulis tepat satu baris: @@web topik pencarian@@ lalu berhenti menulis.\n")
+            sb.append("Setelah hasil pencarian masuk, jawab memakai hasil itu dan sebutkan sumbernya berupa tautan. Kamu boleh meminta satu pencarian lanjutan dengan cara yang sama, maksimal dua kali per jawaban. Jangan pernah menyebut mekanisme ini; cukup lakukan.\n")
+        }
         return sb.toString().trim()
     }
 
@@ -544,7 +565,9 @@ class ChatState(val store: Store) : ViewModel() {
         val rawBuf = StringBuilder()
         var thinkMs = 0L
         var tokensUsed = 0
+        var round = 0
         val startedAt = System.currentTimeMillis()
+        val searchLog = StringBuilder()
 
         messages.add(Msg(role = "assistant", content = "", providerId = activeProvider))
         streaming = true
@@ -561,100 +584,152 @@ class ChatState(val store: Store) : ViewModel() {
             history.add(ChatMsg(m.role, apiText(m), images))
         }
 
-        fun pushUi() {
+        fun patch(block: (Msg) -> Msg) {
             main.post {
                 if (handle !== h) return@post
                 val idx = messages.lastIndex
-                if (idx >= 0 && messages[idx].role == "assistant") {
-                    val c = if (promptThink) contentBuf.toString() else contentBuf.toString()
-                    messages[idx] = messages[idx].copy(
-                        content = c,
-                        reasoning = reasoningBuf.toString().trim(),
-                        thinkMs = thinkMs
-                    )
-                }
+                if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = block(messages[idx])
             }
         }
 
-        ApiClient.streamChat(
-            baseUrl, apiKey, model, history, temperature, thinkingLevel, p, h,
-            onToken = { token ->
-                rawBuf.append(token)
-                if (promptThink) {
-                    val parts = splitThinking(rawBuf.toString())
-                    if (parts.third && thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
-                    contentBuf.setLength(0)
-                    contentBuf.append(parts.first)
-                    reasoningBuf.setLength(0)
-                    reasoningBuf.append(parts.second)
-                } else {
-                    contentBuf.append(token)
-                }
-                if (streamOn) pushUi()
-            },
-            onReasoning = { chunk ->
-                if (thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
-                if (!promptThink) reasoningBuf.append(chunk)
-                if (streamOn) pushUi()
-            },
-            onUsage = { n ->
-                if (n > 0) tokensUsed = n
-            },
-            onDone = {
-                main.post {
-                    if (handle !== h) return@post
-                    streaming = false
-                    handle = null
-                    val idx = messages.lastIndex
-                    if (idx >= 0 && messages[idx].role == "assistant") {
-                        val finalContent = contentBuf.toString()
-                        if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
-                        if (finalContent.isBlank() && reasoningBuf.isBlank()) {
-                            messages[idx] = Msg(
-                                role = "error",
-                                content = "Provider tidak mengirim jawaban. Coba lagi, atau ganti model.",
-                                providerId = activeProvider
-                            )
-                        } else {
-                            val outTokens = if (tokensUsed > 0) tokensUsed else (finalContent.length / 4)
-                            val genMs = System.currentTimeMillis() - startedAt
-                            messages[idx] = messages[idx].copy(
-                                content = finalContent,
-                                reasoning = reasoningBuf.toString().trim(),
-                                thinkMs = thinkMs,
-                                tokens = outTokens,
-                                genMs = genMs
-                            )
-                        }
-                    }
-                    saveCurrent()
-                }
-            },
-            onError = { err ->
-                main.post {
-                    if (handle !== h) return@post
-                    streaming = false
-                    handle = null
-                    val idx = messages.lastIndex
-                    val text = contentBuf.toString()
-                    if (idx >= 0 && messages[idx].role == "assistant") {
-                        if (text.isBlank() && reasoningBuf.isBlank()) {
-                            messages[idx] = Msg(role = "error", content = err, providerId = activeProvider)
-                        } else {
-                            messages[idx] = messages[idx].copy(
-                                content = text, reasoning = reasoningBuf.toString().trim(), thinkMs = thinkMs,
-                                tokens = if (tokensUsed > 0) tokensUsed else (text.length / 4),
-                                genMs = System.currentTimeMillis() - startedAt
-                            )
-                            messages.add(Msg(role = "error", content = err, providerId = activeProvider))
-                        }
-                    } else {
-                        messages.add(Msg(role = "error", content = err, providerId = activeProvider))
-                    }
-                    saveCurrent()
-                }
+        fun pushUi() {
+            patch {
+                it.copy(
+                    content = stripWebMarkers(contentBuf.toString()),
+                    reasoning = reasoningBuf.toString().trim(),
+                    thinkMs = thinkMs
+                )
             }
-        )
+        }
+
+        fun setStatus(text: String) {
+            main.post {
+                if (handle !== h) return@post
+                val idx = messages.lastIndex
+                if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = messages[idx].copy(status = text)
+            }
+        }
+
+        fun fail(msg: String) {
+            main.post {
+                if (handle !== h) return@post
+                streaming = false
+                handle = null
+                val idx = messages.lastIndex
+                if (idx >= 0 && messages[idx].role == "assistant") {
+                    if (contentBuf.isBlank() && reasoningBuf.isBlank()) {
+                        messages[idx] = Msg(role = "error", content = msg, providerId = activeProvider)
+                    } else {
+                        messages[idx] = messages[idx].copy(
+                            content = contentBuf.toString(),
+                            reasoning = reasoningBuf.toString().trim(),
+                            thinkMs = thinkMs,
+                            tokens = if (tokensUsed > 0) tokensUsed else (contentBuf.length / 4),
+                            genMs = System.currentTimeMillis() - startedAt,
+                            status = ""
+                        )
+                        messages.add(Msg(role = "error", content = msg, providerId = activeProvider))
+                    }
+                } else {
+                    messages.add(Msg(role = "error", content = msg, providerId = activeProvider))
+                }
+                saveCurrent()
+            }
+        }
+
+        fun finish() {
+            main.post {
+                if (handle !== h) return@post
+                streaming = false
+                handle = null
+                val idx = messages.lastIndex
+                if (idx >= 0 && messages[idx].role == "assistant") {
+                    val finalContent = stripWebMarkers(contentBuf.toString())
+                    if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
+                    if (finalContent.isBlank() && reasoningBuf.isBlank()) {
+                        messages[idx] = Msg(
+                            role = "error",
+                            content = "Provider tidak mengirim jawaban. Coba lagi, atau ganti model.",
+                            providerId = activeProvider
+                        )
+                    } else {
+                        val outTokens = if (tokensUsed > 0) tokensUsed else (finalContent.length / 4)
+                        messages[idx] = messages[idx].copy(
+                            content = finalContent,
+                            reasoning = reasoningBuf.toString().trim(),
+                            thinkMs = thinkMs,
+                            tokens = outTokens,
+                            genMs = System.currentTimeMillis() - startedAt,
+                            status = ""
+                        )
+                    }
+                }
+                saveCurrent()
+            }
+        }
+
+        fun runRound() {
+            contentBuf.setLength(0)
+            reasoningBuf.setLength(0)
+            rawBuf.setLength(0)
+            thinkMs = 0L
+            setStatus("")
+            ApiClient.streamChat(
+                baseUrl, apiKey, model, history, temperature, thinkingLevel, p, h,
+                onToken = { token ->
+                    rawBuf.append(token)
+                    if (promptThink) {
+                        val parts = splitThinking(rawBuf.toString())
+                        if (parts.third && thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
+                        contentBuf.setLength(0)
+                        contentBuf.append(parts.first)
+                        reasoningBuf.setLength(0)
+                        reasoningBuf.append(parts.second)
+                    } else {
+                        contentBuf.append(token)
+                    }
+                    if (streamOn) pushUi()
+                },
+                onReasoning = { chunk ->
+                    if (thinkMs == 0L) thinkMs = System.currentTimeMillis() - startedAt
+                    if (!promptThink) reasoningBuf.append(chunk)
+                    if (streamOn) pushUi()
+                },
+                onUsage = { n ->
+                    if (n > 0) tokensUsed = n
+                },
+                onDone = {
+                    if (handle !== h) return@streamChat
+                    val text = contentBuf.toString()
+                    val q = webQuery(text)
+                    if (allowWebSearch && q != null && round < 2) {
+                        round++
+                        contentBuf.setLength(0)
+                        reasoningBuf.setLength(0)
+                        main.post {
+                            val idx = messages.lastIndex
+                            if (idx >= 0 && messages[idx].role == "assistant") {
+                                messages[idx] = messages[idx].copy(content = "", reasoning = "", status = "Mencari di web: " + q)
+                            }
+                        }
+                        Thread {
+                            val result = runCatching { WebTools.context(q) }.getOrDefault("Pencarian gagal.")
+                            searchLog.append("\n\n[hasil pencarian untuk \"").append(q).append("\"]\n").append(result)
+                            main.post {
+                                if (handle !== h) return@post
+                                history.add(ChatMsg("user", "Hasil pencarian web untuk \"" + q + "\":\n" + result + "\n\nJawab sekarang memakai hasil itu. Jangan tampilkan proses pencarian."))
+                                runRound()
+                            }
+                        }.start()
+                    } else {
+                        finish()
+                    }
+                },
+                onError = { err -> fail(err) }
+            )
+        }
+
+        runRound()
     }
 
     fun stopStreaming() {

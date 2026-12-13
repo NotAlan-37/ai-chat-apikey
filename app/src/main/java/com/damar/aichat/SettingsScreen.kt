@@ -174,7 +174,14 @@ fun SettingsScreen(state: ChatState) {
                         "Widget interaktif",
                         "AI menyusun widget DIL yang bisa diketuk dan digeser",
                         checked = state.allowWidget,
-                        onCheckedChange = { state.applyWidget(it) }
+                        onCheckedChange = { state.applyWidget(it) },
+                        showDivider = true
+                    )
+                    SwitchRow(
+                        "Cari di web",
+                        "AI bisa mencari informasi terbaru saat menjawab",
+                        checked = state.allowWebSearch,
+                        onCheckedChange = { state.applyWebSearch(it) }
                     )
                 }
             }
