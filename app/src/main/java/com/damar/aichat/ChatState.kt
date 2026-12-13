@@ -303,6 +303,7 @@ class ChatState(val store: Store) : ViewModel() {
             sb.append("  <slider min={0} max={100} value={50} onChange={setCount} />\n")
             sb.append("</box>\n\u0060\u0060\u0060\n")
             sb.append("Tag: box row col grid grid-item title text badge button checkbox slider divider spacer. Atribut: border radius padding gap justify align columns size color weight variant background width height checked min max value. Jangan pakai HTML, map, loop, atau fetch di dalam widget.\n")
+            sb.append("ATURAN PENTING: tulis deklarasi state HANYA satu per baris dengan format {@body const [nama, setNama] = DIL.useState(nilai)}. Jangan membuat objek {}, fungsi dengan kurung kurawal, JSON.stringify, map, loop, if, atau push. Nilai awal harus angka, teks, atau true/false sederhana.\n")
         }
         return sb.toString().trim()
     }

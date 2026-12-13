@@ -39,6 +39,7 @@ fun langExtension(lang: String): String = when (lang.lowercase()) {
     else -> "txt"
 }
 
+private val langRe = Regex("lang\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s]+))")
 private val titleRe = Regex("title\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s]+))")
 
 /** Ubah nama dari AI jadi nama file yang aman. */
@@ -92,13 +93,17 @@ fun splitPieces(markdown: String): List<Piece> {
                 val info = trimmed.substring(3).trim()
                 val m = titleRe.find(info)
                 title = m?.let { it.groupValues[2].ifBlank { it.groupValues[3] }.ifBlank { it.groupValues[4] } } ?: ""
-                val rest = info.replace(titleRe, "").trim()
-                val first = rest.split(Regex("\\s+")).firstOrNull() ?: ""
+                val lm = langRe.find(info)
+                val langAttr = lm?.let { it.groupValues[2].ifBlank { it.groupValues[3] }.ifBlank { it.groupValues[4] } } ?: ""
+                val rest = info.replace(titleRe, " ").replace(langRe, " ").trim()
+                    .split(Regex("\\s+")).filter { it.isNotEmpty() }
+                val first = rest.firstOrNull() ?: ""
+                val extra = rest.getOrNull(1) ?: ""
                 when (first.lowercase()) {
-                    "blob" -> { kind = PieceKind.BLOB; lang = rest.split(Regex("\\s+")).getOrNull(1) ?: "" }
+                    "blob" -> { kind = PieceKind.BLOB; lang = langAttr.ifBlank { extra } }
                     "html" -> { kind = PieceKind.HTML; lang = "html" }
                     "widget" -> { kind = PieceKind.WIDGET; lang = "dil" }
-                    else -> { kind = PieceKind.CODE; lang = first }
+                    else -> { kind = PieceKind.CODE; lang = langAttr.ifBlank { first } }
                 }
                 body.setLength(0)
                 inFence = true

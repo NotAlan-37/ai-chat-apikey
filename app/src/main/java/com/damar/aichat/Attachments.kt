@@ -8,6 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Base64
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -89,4 +91,20 @@ object Attachments {
         val scale = MAX_IMAGE.toFloat() / max
         return Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
     }
+
+/** Bitmap kecil untuk pratinjau lampiran gambar. */
+fun attachmentImage(att: Attachment): ImageBitmap? {
+    if (!att.isImage || att.base64.isBlank()) return null
+    return runCatching {
+        val bytes = Base64.decode(att.base64, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+/** Ukuran berkas dalam bentuk pendek, mis. 84 KB. */
+fun fileSizeLabel(bytes: Int): String = when {
+    bytes <= 0 -> ""
+    bytes < 1024 -> bytes.toString() + " B"
+    bytes < 1024 * 1024 -> (bytes / 1024).toString() + " KB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
 }
