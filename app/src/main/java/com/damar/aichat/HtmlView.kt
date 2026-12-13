@@ -6,7 +6,6 @@ import android.view.MotionEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.view.MotionEvent
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +21,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayInputStream
 
-private val headRe = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val headRe = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
 private val htmlRe = Regex("<html[^>]*>", RegexOption.IGNORE_CASE)
+private val closeHeadRe = Regex("</head>", RegexOption.IGNORE_CASE)
+
+private const val HEIGHT_JS =
+    "(function(){var b=document.body?document.body.scrollHeight:0;" +
+        "var d=document.documentElement?document.documentElement.scrollHeight:0;" +
+        "return Math.max(b,d);})()"
 
 fun wrapHtml(html: String, dark: Boolean): String {
     val fg = if (dark) "#F2F3F6" else "#0B0C10"
@@ -35,50 +40,38 @@ fun wrapHtml(html: String, dark: Boolean): String {
         "th,td{border:1px solid rgba(128,128,128,.35);padding:6px 8px;text-align:left}" +
         "pre,code{font-family:monospace;font-size:13px;white-space:pre-wrap;word-break:break-word}" +
         "a{color:#2F6BF6}h1,h2,h3{line-height:1.25}</style>"
-    val head = headRe.find(html)
+    val fit = "<style>html,body{height:auto!important;min-height:0!important;max-height:none!important;" +
+        "overflow:visible!important}body{position:static!important}body>*{max-height:none!important}</style>"
     val out = when {
-        head != null -> html.replaceRange(head.range, head.value + meta)
-        htmlRe.find(html) != null -> {
-            val root = htmlRe.find(html)!!
-            html.replaceRange(root.range, root.value + "<head>" + meta + "</head>")
-        }
+        headRe.containsMatchIn(html) -> html.replace(headRe) { it.value + meta }
+        htmlRe.containsMatchIn(html) -> html.replace(htmlRe) { it.value + "<head>" + meta + "</head>" }
         else -> "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
     }
-    // halaman buatan AI sering memakai 100vh/overflow:hidden sehingga terpotong
-    return if (out.contains("</head>", ignoreCase = true)) {
-        out.replace(closeHeadRe, fitCss + "</head>")
-    } else {
-        out + fitCss
-    }
+    val close = closeHeadRe.find(out)
+    return if (close != null) out.replaceRange(close.range, fit + "</head>") else out + fit
 }
-
-private val closeHeadRe = Regex("</head>", RegexOption.IGNORE_CASE)
-
-private const val fitCss = "<style>html,body{height:auto!important;min-height:0!important;" +
-    "max-height:none!important;overflow:visible!important}body{position:static!important}" +
-    "body>*{max-height:none!important}</style>"
-
-private val heightJs =
-    "(function(){var b=document.body?document.body.scrollHeight:0;" +
-        "var d=document.documentElement?document.documentElement.scrollHeight:0;" +
-        "return Math.max(b,d);})()"
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 1200, fill: Boolean = false, ratio: Float? = null) {
-    var heightDp by remember(fill) { mutableStateOf(140) }
+fun HtmlView(
+    html: String,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    maxHeightDp: Int = 1200,
+    fill: Boolean = false,
+    ratio: Float? = null
+) {
+    var heightDp by remember(fill, ratio) { mutableStateOf(140) }
     val bgColor = if (dark) 0xFF0B0C0F.toInt() else 0xFFFFFFFF.toInt()
+    val sized = when {
+        fill -> modifier.fillMaxSize()
+        ratio != null -> modifier.fillMaxWidth().aspectRatio(ratio)
+        else -> modifier.fillMaxWidth().height(heightDp.dp)
+    }
     AndroidView(
-        modifier = modifier.then(
-            when {
-                fill -> Modifier.fillMaxSize()
-                ratio != null -> Modifier.fillMaxWidth().aspectRatio(ratio)
-                else -> Modifier.fillMaxWidth().height(heightDp.dp)
-            }
-        ),
+        modifier = sized,
         factory = { ctx ->
             WebView(ctx).apply {
-                var lastY = 0f
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
@@ -88,28 +81,28 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                 settings.loadWithOverviewMode = false
                 settings.useWideViewPort = false
                 isVerticalScrollBarEnabled = false
-                setOnTouchListener { view, e ->
+                setBackgroundColor(bgColor)
+                var lastY = 0f
+                setOnTouchListener { v, e ->
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             lastY = e.y
-                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
                         }
                         MotionEvent.ACTION_MOVE -> {
                             val dy = e.y - lastY
-                            val atTop = !view.canScrollVertically(-1)
-                            val atBottom = !view.canScrollVertically(1)
+                            val atTop = !v.canScrollVertically(-1)
+                            val atBottom = !v.canScrollVertically(1)
                             val block = !((dy > 0 && atTop) || (dy < 0 && atBottom))
-                            view.parent?.requestDisallowInterceptTouchEvent(block)
+                            v.parent?.requestDisallowInterceptTouchEvent(block)
                             lastY = e.y
                         }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                            view.parent?.requestDisallowInterceptTouchEvent(false)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
                     }
                     false
                 }
-                                    false
-                }
-                setBackgroundColor(bgColor)
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val u = request.url.toString()
@@ -119,18 +112,20 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
-                        if (fill) return
-                        val page = view.tag
+                        if (fill || ratio != null) return
+                        val stamp = view.tag
+                        var best = 0f
                         for (delay in longArrayOf(120L, 400L, 900L, 1600L, 2600L, 3800L)) {
-                            view.postDelayed(measure@{
-                                if (view.tag !== page) return@measure
-                                val byApi = view.contentHeight.toFloat()
-                                view.evaluateJavascript(heightJs) { value ->
-                                    // At device width the DOM already reports CSS pixels, not physical pixels.
-                                    val css = value?.toFloatOrNull() ?: 0f
-                                    val target = maxOf(css, byApi).toInt().coerceIn(72, maxHeightDp)
-                                    if (view.tag === page && target > heightDp) {
-                                        heightDp = target
+                            view.postDelayed({
+                                if (view.tag != stamp) return@postDelayed
+                                view.evaluateJavascript(HEIGHT_JS) { value ->
+                                    val css = value?.trim()?.trim('"')?.toFloatOrNull() ?: 0f
+                                        val fallback = view.contentHeight.toFloat() / view.resources.displayMetrics.density
+                                    val target = maxOf(css, fallback)
+                                    if (target > best) {
+                                        best = target
+                                        val dp = target.toInt() + 8
+                                        heightDp = dp.coerceIn(72, maxHeightDp)
                                     }
                                 }
                             }, delay)
@@ -140,10 +135,9 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
             }
         },
         update = { view ->
-            val stamp = dark.toString() + html
+            val stamp = dark.toString() + "|" + html
             if (view.tag != stamp) {
                 view.tag = stamp
-                heightDp = 140
                 view.setBackgroundColor(bgColor)
                 view.loadDataWithBaseURL(null, wrapHtml(html, dark), "text/html", "utf-8", null)
             }
