@@ -6,121 +6,144 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Palet terang
-val AiBg = Color(0xFFF6F6F4)
-val AiSurface = Color(0xFFFFFFFF)
-val AiSurface2 = Color(0xFFEDEDEA)
-val AiSurface3 = Color(0xFFE3E3DF)
-val AiInk = Color(0xFF15161A)
-val AiInk2 = Color(0xFF3C3F46)
-val AiMuted = Color(0xFF6B7280)
-val AiAccent = Color(0xFF4263EB)
-val AiAccentInk = Color(0xFF2E48C0)
-val AiAccentSoft = Color(0xFFE9EDFF)
-val AiHair = Color(0xFFE4E4DF)
-val AiCodeBg = Color(0xFF1B1C21)
-val AiCodeInk = Color(0xFFE9EAEE)
-val AiCodeMuted = Color(0xFF9BA0AB)
-val AiErrorBg = Color(0xFFFDECEA)
-val AiErrorInk = Color(0xFFB3261E)
-val AiOkBg = Color(0xFFE8F5E9)
-val AiOkInk = Color(0xFF1B6B2E)
-val AiWarnBg = Color(0xFFFFF6E5)
-val AiWarnInk = Color(0xFF8A5A00)
-
-// Palet gelap
-val AiBgD = Color(0xFF121316)
-val AiSurfaceD = Color(0xFF1B1D22)
-val AiSurface2D = Color(0xFF26282F)
-val AiSurface3D = Color(0xFF32353D)
-val AiInkD = Color(0xFFF2F3F5)
-val AiInk2D = Color(0xFFC9CCD3)
-val AiMutedD = Color(0xFF9BA1AC)
-val AiAccentD = Color(0xFF8BA0FF)
-val AiAccentInkD = Color(0xFFB9C6FF)
-val AiAccentSoftD = Color(0xFF232838)
-val AiHairD = Color(0xFF2C2F36)
-val AiErrorBgD = Color(0xFF3A1E1B)
-val AiErrorInkD = Color(0xFFFFB4AB)
-val AiOkBgD = Color(0xFF17301C)
-val AiOkInkD = Color(0xFF9BE2A8)
-
-private val LightScheme = lightColorScheme(
-    primary = AiAccent,
-    onPrimary = Color.White,
-    primaryContainer = AiAccentSoft,
-    onPrimaryContainer = AiAccentInk,
-    background = AiBg,
-    onBackground = AiInk,
-    surface = AiSurface,
-    onSurface = AiInk,
-    surfaceVariant = AiSurface2,
-    onSurfaceVariant = AiInk2,
-    outline = AiHair,
-    error = AiErrorInk,
-    errorContainer = AiErrorBg,
-    onErrorContainer = AiErrorInk
+data class AiPalette(
+    val dark: Boolean,
+    val bg: Color,
+    val bg2: Color,
+    val surface: Color,
+    val fill: Color,
+    val fill2: Color,
+    val ink: Color,
+    val ink2: Color,
+    val muted: Color,
+    val hair: Color,
+    val accent: Color,
+    val accentInk: Color,
+    val accentSoft: Color,
+    val ok: Color,
+    val okBg: Color,
+    val err: Color,
+    val errBg: Color,
+    val codeBg: Color,
+    val codeInk: Color,
+    val codeMuted: Color,
+    val bubble: Color
 )
 
-private val DarkScheme = darkColorScheme(
-    primary = AiAccentD,
-    onPrimary = Color(0xFF0B1020),
-    primaryContainer = AiAccentSoftD,
-    onPrimaryContainer = AiAccentInkD,
-    background = AiBgD,
-    onBackground = AiInkD,
-    surface = AiSurfaceD,
-    onSurface = AiInkD,
-    surfaceVariant = AiSurface2D,
-    onSurfaceVariant = AiInk2D,
-    outline = AiHairD,
-    error = AiErrorInkD,
-    errorContainer = AiErrorBgD,
-    onErrorContainer = AiErrorInkD
+val AiCodeBg = Color(0xFF131519)
+
+val AiLight = AiPalette(
+    dark = false,
+    bg = Color(0xFFFFFFFF),
+    bg2 = Color(0xFFF5F6F8),
+    surface = Color(0xFFFFFFFF),
+    fill = Color(0xFFF1F2F5),
+    fill2 = Color(0xFFE7E8EC),
+    ink = Color(0xFF0B0C10),
+    ink2 = Color(0xFF33373E),
+    muted = Color(0xFF787E88),
+    hair = Color(0xFFECEDEF),
+    accent = Color(0xFF2F6BF6),
+    accentInk = Color(0xFF1C4ED8),
+    accentSoft = Color(0xFFEDF2FF),
+    ok = Color(0xFF11703D),
+    okBg = Color(0xFFE6F5EC),
+    err = Color(0xFFC1392C),
+    errBg = Color(0xFFFBEEEC),
+    codeBg = Color(0xFF131519),
+    codeInk = Color(0xFFE7E9EE),
+    codeMuted = Color(0xFF8B92A0),
+    bubble = Color(0xFFF1F2F5)
 )
+
+val AiDark = AiPalette(
+    dark = true,
+    bg = Color(0xFF0B0C0F),
+    bg2 = Color(0xFF101114),
+    surface = Color(0xFF16181D),
+    fill = Color(0xFF1E2026),
+    fill2 = Color(0xFF282B33),
+    ink = Color(0xFFF2F3F6),
+    ink2 = Color(0xFFC6CAD2),
+    muted = Color(0xFF8C929D),
+    hair = Color(0xFF24262C),
+    accent = Color(0xFF6E96FF),
+    accentInk = Color(0xFFA8BEFF),
+    accentSoft = Color(0xFF1B2437),
+    ok = Color(0xFF6FD39B),
+    okBg = Color(0xFF142A1D),
+    err = Color(0xFFFF9A8F),
+    errBg = Color(0xFF2E1714),
+    codeBg = Color(0xFF12141A),
+    codeInk = Color(0xFFE7E9EE),
+    codeMuted = Color(0xFF8B92A0),
+    bubble = Color(0xFF1E2026)
+)
+
+val LocalAiPalette = staticCompositionLocalOf { AiLight }
+
+@Composable
+fun ai(): AiPalette = LocalAiPalette.current
+
+private fun schemeOf(p: AiPalette) = if (p.dark) {
+    darkColorScheme(
+        primary = p.accent,
+        onPrimary = Color(0xFF0B1020),
+        primaryContainer = p.accentSoft,
+        onPrimaryContainer = p.accentInk,
+        background = p.bg,
+        onBackground = p.ink,
+        surface = p.surface,
+        onSurface = p.ink,
+        surfaceVariant = p.fill,
+        onSurfaceVariant = p.muted,
+        outline = p.hair,
+        outlineVariant = p.hair,
+        error = p.err,
+        errorContainer = p.errBg,
+        onErrorContainer = p.err
+    )
+} else {
+    lightColorScheme(
+        primary = p.accent,
+        onPrimary = Color.White,
+        primaryContainer = p.accentSoft,
+        onPrimaryContainer = p.accentInk,
+        background = p.bg,
+        onBackground = p.ink,
+        surface = p.surface,
+        onSurface = p.ink,
+        surfaceVariant = p.fill,
+        onSurfaceVariant = p.muted,
+        outline = p.hair,
+        outlineVariant = p.hair,
+        error = p.err,
+        errorContainer = p.errBg,
+        onErrorContainer = p.err
+    )
+}
 
 val AiTypography = Typography(
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
-        fontSize = 24.sp, lineHeight = 31.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
-        fontSize = 20.sp, lineHeight = 26.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp, lineHeight = 22.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal,
-        fontSize = 16.sp, lineHeight = 24.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal,
-        fontSize = 14.sp, lineHeight = 21.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp, lineHeight = 20.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium,
-        fontSize = 12.sp, lineHeight = 16.sp
-    )
+    headlineSmall = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 15.5.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
+    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 )
 
 @Composable
 fun AiTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (dark) DarkScheme else LightScheme,
-        typography = AiTypography,
-        content = content
-    )
+    val p = if (dark) AiDark else AiLight
+    CompositionLocalProvider(LocalAiPalette provides p) {
+        MaterialTheme(colorScheme = schemeOf(p), typography = AiTypography, content = content)
+    }
 }
