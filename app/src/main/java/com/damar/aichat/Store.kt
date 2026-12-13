@@ -130,6 +130,7 @@ data class Msg(
     val thinkMs: Long = 0L,
     val tokens: Int = 0,
     val genMs: Long = 0L,
+    val status: String = "",
     val atts: List<Attachment> = emptyList()
 )
 
@@ -351,6 +352,10 @@ class Store(context: Context) {
         get() = prefs.getBoolean("allow_widget", true)
         set(v) { prefs.edit().putBoolean("allow_widget", v).apply() }
 
+    var allowWebSearch: Boolean
+        get() = prefs.getBoolean("allow_web_search", true)
+        set(v) { prefs.edit().putBoolean("allow_web_search", v).apply() }
+
     fun loadConversations(): MutableList<Conversation> {
         val out = mutableListOf<Conversation>()
         val raw = prefs.getString("conversations", "") ?: ""
@@ -372,7 +377,8 @@ class Store(context: Context) {
                             reasoning = m.optString("reasoning", ""),
                             thinkMs = m.optLong("thinkMs", 0L),
                             tokens = m.optInt("tokens", 0),
-                            genMs = m.optLong("genMs", 0L)
+                            genMs = m.optLong("genMs", 0L),
+                            status = m.optString("status", "")
                         ))
                     }
                 }
@@ -426,6 +432,7 @@ class Store(context: Context) {
                         .put("thinkMs", m.thinkMs)
                         .put("tokens", m.tokens)
                         .put("genMs", m.genMs)
+                        .put("status", m.status)
                 )
             }
             arr.put(

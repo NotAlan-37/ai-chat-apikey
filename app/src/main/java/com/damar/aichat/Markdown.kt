@@ -2,6 +2,12 @@ package com.damar.aichat
 
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -186,11 +192,26 @@ fun MessageItem(
                     Spacer(Modifier.height(4.dp))
                 }
                 if (msg.content.isBlank()) {
-                    TypingDots()
+                    if (msg.status.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ToolPulse()
+                            Spacer(Modifier.width(8.dp))
+                            Text(msg.status, fontSize = 12.5.sp, color = p.muted)
+                        }
+                    } else {
+                        TypingDots()
+                    }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                         for (piece in splitPieces(msg.content)) {
                             PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
+                        }
+                    }
+                    if (msg.status.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ToolPulse()
+                            Spacer(Modifier.width(8.dp))
+                            Text(msg.status, fontSize = 12.sp, color = p.muted)
                         }
                     }
                 }
@@ -515,4 +536,22 @@ private fun metricLabel(msg: Msg): String {
     val loc = java.util.Locale.US
     if (msg.tokens > 0) return String.format(loc, "%.0f t/s · %.1f dtk", msg.tokens / secs, secs)
     return String.format(loc, "%.1f dtk", secs)
+}
+
+@Composable
+private fun ToolPulse() {
+    val p = ai()
+    val transition = rememberInfiniteTransition(label = "tool")
+    val alpha by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "toolAlpha"
+    )
+    Icon(
+        Icons.Rounded.Search,
+        contentDescription = null,
+        tint = p.accent.copy(alpha = alpha),
+        modifier = Modifier.size(15.dp)
+    )
 }
