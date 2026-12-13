@@ -218,7 +218,7 @@ private fun ProviderDetail(state: ChatState, pid: String) {
             }
         }
         item {
-            val busy = state.fetchingModels.isNotBlank() || state.modelTestStatus.isNotBlank()
+            val busy = state.fetchingModels || state.modelTestStatus.isNotBlank()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { state.fetchModels(pid) },
@@ -248,7 +248,7 @@ private fun ProviderDetail(state: ChatState, pid: String) {
                     Text("Manual", fontSize = 13.sp, maxLines = 1)
                 }
             }
-            val status = state.fetchingModels.ifBlank { state.modelTestStatus }
+            val status = state.modelTestStatus
             if (status.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(status, fontSize = 12.sp, color = p.accent, modifier = Modifier.padding(horizontal = 4.dp))
