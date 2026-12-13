@@ -91,6 +91,7 @@ object Attachments {
         val scale = MAX_IMAGE.toFloat() / max
         return Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
     }
+}
 
 /** Bitmap kecil untuk pratinjau lampiran gambar. */
 fun attachmentImage(att: Attachment): ImageBitmap? {
