@@ -12,8 +12,8 @@ android {
         applicationId = "com.damar.aichat"
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.3.0"
+        versionCode = 16
+        versionName = "0.4.0"
     }
 
     // Keystore tetap yang sama untuk debug & release: APK baru bisa di-install

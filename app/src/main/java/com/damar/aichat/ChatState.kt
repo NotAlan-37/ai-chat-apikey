@@ -485,6 +485,7 @@ class ChatState(val store: Store) : ViewModel() {
         sb.append(systemPrompt)
         val caps = capabilityInstructions()
         if (caps.isNotBlank()) sb.append("\n\n").append(caps)
+        sb.append("\n\n").append(LiveInfo.nowContext())
         val p = provider()
         if (p.reasoning == "prompt" && thinkingLevel != "auto") {
             sb.append("\n\n").append(thinkingPrompt())
