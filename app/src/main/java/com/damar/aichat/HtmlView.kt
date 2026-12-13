@@ -20,7 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import java.io.ByteArrayInputStream
 
-private val headRe = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
+private val headRe = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val htmlRe = Regex("<html[^>]*>", RegexOption.IGNORE_CASE)
 
 fun wrapHtml(html: String, dark: Boolean): String {
@@ -64,7 +64,7 @@ private val heightJs =
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeightDp: Int = 1200, fill: Boolean = false) {
-    var heightDp by remember(fill) { mutableStateOf(if (fill) 0 else 140) }
+    var heightDp by remember(fill) { mutableStateOf(140) }
     val bgColor = if (dark) 0xFF0B0C0F.toInt() else 0xFFFFFFFF.toInt()
     AndroidView(
         modifier = modifier.then(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(heightDp.dp)),
@@ -76,8 +76,8 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                 settings.allowContentAccess = false
                 settings.setSupportZoom(false)
                 settings.builtInZoomControls = false
-                settings.loadWithOverviewMode = true
-                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = false
+                settings.useWideViewPort = false
                 isVerticalScrollBarEnabled = false
                 setOnTouchListener { v, ev ->
                     if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -96,19 +96,18 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
                     }
 
                     override fun onPageFinished(view: WebView, url: String) {
-                        var best = 0
+                        if (fill) return
+                        val page = view.tag
                         for (delay in longArrayOf(120L, 400L, 900L, 1600L, 2600L, 3800L)) {
-                            view.postDelayed({
+                            view.postDelayed(measure@{
+                                if (view.tag !== page) return@measure
                                 val byApi = view.contentHeight.toFloat()
                                 view.evaluateJavascript(heightJs) { value ->
-                                    val px = value?.trim()?.trim('"')?.toFloatOrNull() ?: 0f
-                                    val css = maxOf(byApi, px / view.resources.displayMetrics.density)
-                                    if (css > 0f) {
-                                        val dp = css.toInt() + 8
-                                        if (dp > best) {
-                                            best = dp
-                                            heightDp = dp.coerceIn(72, maxHeightDp)
-                                        }
+                                    // At device width the DOM already reports CSS pixels, not physical pixels.
+                                    val css = value?.toFloatOrNull() ?: 0f
+                                    val target = maxOf(css, byApi).toInt().coerceIn(72, maxHeightDp)
+                                    if (view.tag === page && target > heightDp) {
+                                        heightDp = target
                                     }
                                 }
                             }, delay)
@@ -121,6 +120,7 @@ fun HtmlView(html: String, dark: Boolean, modifier: Modifier = Modifier, maxHeig
             val stamp = dark.toString() + html
             if (view.tag != stamp) {
                 view.tag = stamp
+                heightDp = 140
                 view.setBackgroundColor(bgColor)
                 view.loadDataWithBaseURL(null, wrapHtml(html, dark), "text/html", "utf-8", null)
             }

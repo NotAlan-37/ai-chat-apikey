@@ -16,7 +16,7 @@ data class Piece(
 
     fun fileName(): String = when (kind) {
         PieceKind.HTML -> safeFileName(title.ifBlank { "canvas" }, "html")
-        PieceKind.WIDGET -> safeFileName(title.ifBlank { "widget" }, "json")
+        PieceKind.WIDGET -> safeFileName(title.ifBlank { "widget" }, "dil")
         PieceKind.BLOB -> safeFileName(title.ifBlank { "catatan" }, langExtension(lang))
         else -> safeFileName(title.ifBlank { "catatan" }, langExtension(lang))
     }

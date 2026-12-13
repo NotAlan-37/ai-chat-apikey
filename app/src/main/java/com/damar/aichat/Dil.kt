@@ -52,7 +52,11 @@ sealed class DilNode {
 }
 
 class DilDoc(val decls: List<String>, val roots: List<DilNode>) {
-    val interactive: Boolean get() = decls.isNotEmpty()
+    val interactive: Boolean = hasActions(roots)
+
+    private fun hasActions(nodes: List<DilNode>): Boolean = nodes.any { node ->
+        node is DilNode.El && (node.handlers.values.any { it.isNotBlank() } || hasActions(node.kids))
+    }
 }
 
 object DilParser {

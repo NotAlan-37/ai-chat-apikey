@@ -53,17 +53,8 @@ class DilCtx(
 ) {
     /** Konteks anak: teks otomatis terang di atas latar gelap. */
     fun on(next: Color?): DilCtx {
-        if (next == null) return this
-        val dark = next.luminance() < 0.45f
-        return if (dark) DilCtx(
-            p, vars,
-            ink = Color(0xFFF2F3F6),
-            muted = Color(0xFF9AA0AC),
-            hair = Color(0x33FFFFFF),
-            track = Color(0x24FFFFFF),
-            bg = next,
-            codeBg = Color(0x1FFFFFFF)
-        ) else DilCtx(p, vars, p.ink, p.muted, p.hair, p.fill2, next, p.fill)
+        if (next == null || next == Color.Transparent) return this
+        return DilCtx(if (next.luminance() < 0.18f) AiDark else AiLight, vars, bg = next)
     }
 }
 
@@ -179,15 +170,14 @@ fun DilWidget(doc: DilDoc, vars: SnapshotStateMap<String, DilVal>, modifier: Mod
 
 @Composable
 private fun DilNodeView(node: DilNode, ctx: DilCtx, modifier: Modifier = Modifier) {
-    val p = ctx.p
     when (node) {
         is DilNode.Txt -> Text(
-            inlineAnnotated(node.text, p.fill, p.ink),
-            fontSize = 14.5.sp, lineHeight = 21.sp, color = p.ink
+            inlineAnnotated(node.text, ctx.codeBg, ctx.ink),
+            fontSize = 14.5.sp, lineHeight = 21.sp, color = ctx.ink
         )
         is DilNode.Expr -> Text(
             runCatching { ExprEval(node.expr, ctx.vars).eval().text() }.getOrDefault(""),
-            fontSize = 14.5.sp, color = p.ink
+            fontSize = 14.5.sp, color = ctx.ink
         )
         is DilNode.El -> DilElement(node, ctx, modifier)
     }
@@ -379,19 +369,28 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
         }
 
         "slider" -> {
+            if (el.handlers["onChange"].isNullOrBlank()) {
+                DilElement(el.copy(tag = "progress"), ctx, modifier)
+                return
+            }
             val min = numAttr(el, "min", 0f, ctx)
-            val max = numAttr(el, "max", 100f, ctx)
-            val bound = isExpr(el.attrs["value"])
+            val max = numAttr(el, "max", 100f, ctx).takeIf { it > min } ?: (min + 1f)
+            val step = numAttr(el, "step", 0f, ctx)
+            val attr = el.attrs["value"]
+            val bound = isExpr(attr) && attr!!.substring(1).trim().toDoubleOrNull() == null
             val local = remember(el) { mutableStateOf(numAttr(el, "value", min, ctx)) }
             val rawValue = if (bound) numAttr(el, "value", min, ctx) else local.value
             val value = rawValue.coerceIn(min, max)
             Slider(
                 value = value,
-                onValueChange = {
-                    if (!bound) local.value = it
-                    runHandler(el, "onChange", ctx, DilVal.Num(it.toDouble()))
+                onValueChange = { raw ->
+                    val next = if (step > 0f) {
+                        (min + kotlin.math.round((raw - min) / step) * step).coerceIn(min, max)
+                    } else raw
+                    if (!bound) local.value = next
+                    runHandler(el, "onChange", ctx, DilVal.Num(next.toDouble()))
                 },
-                valueRange = min..(if (max <= min) min + 1f else max),
+                valueRange = min..max,
                 colors = SliderDefaults.colors(
                     thumbColor = ctx.ink,
                     activeTrackColor = ctx.ink,
@@ -403,7 +402,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
 
         "progress", "bar" -> {
             val pmin = numAttr(el, "min", 0f, ctx)
-            val pmax = numAttr(el, "max", 100f, ctx)
+            val pmax = numAttr(el, "max", 100f, ctx).coerceAtLeast(pmin)
             val pval = numAttr(el, "value", 0f, ctx).coerceIn(pmin, pmax)
             val pct = if (pmax > pmin) ((pval - pmin) / (pmax - pmin)).coerceIn(0f, 1f) else 0f
             val label = strAttr(el, "label", ctx)
