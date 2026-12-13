@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -205,16 +206,22 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
             Toast.makeText(ctx, "Disimpan", Toast.LENGTH_SHORT).show()
         }
     }
+    val doc = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    val live = doc?.interactive == true
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.surface)
-            .then(Modifier)
+        modifier.fillMaxWidth().clip(shape).background(p.surface)
+            .border(1.dp, p.accent.copy(alpha = 0.25f), shape)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-                Text("◈", fontSize = 14.sp, color = p.accent)
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(p.accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("\u25C8", fontSize = 15.sp, color = Color.White)
             }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
@@ -222,7 +229,21 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
                     piece.title.ifBlank { "Widget" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
                     color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Text("Widget · DIL", fontSize = 10.5.sp, color = p.muted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Widget DIL", fontSize = 10.5.sp, color = p.muted)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50))
+                            .background(if (live) p.okBg else p.fill)
+                            .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            if (live) "interaktif" else "statis",
+                            fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (live) p.ok else p.muted
+                        )
+                    }
+                }
             }
             CardIcon(Icons.Rounded.Code, "Lihat kode") { showCode = !showCode }
             CardIcon(Icons.Rounded.Download, "Unduh") {
@@ -233,19 +254,44 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
         HorizontalDivider(color = p.hair)
         when {
             !piece.closed -> WritingAnimation("Menyusun widget")
-            showCode -> Box(Modifier.padding(12.dp)) { CodeBlock(piece.body, "dil") }
-            else -> {
-                val doc = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
-                if (doc == null || doc.roots.isEmpty()) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
-                        Spacer(Modifier.height(3.dp))
-                        Text("Format DIL tidak dikenali. Lihat kodenya untuk memeriksa.", fontSize = 12.sp, color = p.muted)
-                    }
-                } else {
-                    val vars = remember(msgId, piece.index, doc) { state.dilVars(msgId + "#" + piece.index, doc) }
-                    Box(Modifier.padding(14.dp)) { DilWidget(doc, vars) }
-                }
+            showCode -> WidgetSource(piece)
+            doc == null || doc.roots.isEmpty() -> Column(Modifier.padding(14.dp)) {
+                Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
+                Spacer(Modifier.height(3.dp))
+                Text("Format DIL tidak dikenali. Lihat kodenya untuk memeriksa.", fontSize = 12.sp, color = p.muted)
+            }
+            else -> Box(
+                Modifier.fillMaxWidth().background(p.bg2)
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
+            ) {
+                val vars = state.dilVars(msgId + "#" + piece.index, doc)
+                DilWidget(doc, vars, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetSource(piece: Piece) {
+    val p = ai()
+    Column(Modifier.fillMaxWidth().background(p.bg2).padding(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "SUMBER DIL", fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 0.9.sp, color = p.muted
+            )
+            Spacer(Modifier.weight(1f))
+            Text("dirender native, bukan HTML", fontSize = 9.5.sp, color = p.muted.copy(alpha = 0.75f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.codeBg).padding(12.dp)
+        ) {
+            SelectionContainer {
+                Text(
+                    piece.body, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp,
+                    lineHeight = 17.sp, color = p.codeInk
+                )
             }
         }
     }

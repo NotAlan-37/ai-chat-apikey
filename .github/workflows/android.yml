@@ -64,9 +64,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.3
-          name: AI Chat v0.2.3
-          body: "AI Chat (BYOK) 0.2.3 - widget DIL kini punya latar gelap dan teks terang, pratinjau HTML tidak lagi terpotong (100vh dinetralkan), gulir dalam pratinjau, angka slider lebih rapi. Update langsung di atas versi lama."
+          tag_name: v0.2.4
+          name: AI Chat v0.2.4
+          body: "AI Chat (BYOK) 0.2.4 - kartu widget kini beda jelas dari blob/HTML (penanda interaktif, panggung abu, sumber DIL terpisah), elemen progress baru, pratinjau HTML anti-terpotong. Update langsung di atas versi lama."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true
