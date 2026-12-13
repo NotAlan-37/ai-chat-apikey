@@ -2,11 +2,11 @@ package com.damar.aichat
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing\nimport androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.tween\nimport kotlin.math.PI\nimport kotlin.math.sin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,13 +122,22 @@ fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
 fun TypingDots() {
     val p = ai()
     val t = rememberInfiniteTransition(label = "typing")
-    val a1 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "d1")
-    val a2 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520, delayMillis = 160), RepeatMode.Reverse), label = "d2")
-    val a3 by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(520, delayMillis = 320), RepeatMode.Reverse), label = "d3")
+    val phase by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase"
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).graphicsLayer { alpha = a1; translationY = -3f * a1 }.background(p.accent, CircleShape))
-        Box(Modifier.size(6.dp).graphicsLayer { alpha = a2; translationY = -3f * a2 }.background(p.accent, CircleShape))
-        Box(Modifier.size(6.dp).graphicsLayer { alpha = a3; translationY = -3f * a3 }.background(p.accent, CircleShape))
+        for (i in 0 until 3) {
+            val local = ((phase - i * 0.22f) % 1f + 1f) % 1f
+            val a = 0.3f + 0.7f * ((sin((local * 2.0 * PI) - PI / 2) + 1.0) / 2.0).toFloat()
+            Box(
+                Modifier.size(6.dp).graphicsLayer {
+                    alpha = a
+                    translationY = -3f * a
+                }.background(p.accent, CircleShape)
+            )
+        }
     }
 }
 

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
@@ -183,6 +184,33 @@ private fun DilNodeView(node: DilNode, ctx: DilCtx, modifier: Modifier = Modifie
     }
 }
 
+/** Anak-anak node: gabungkan Txt/Expr berurutan jadi satu Text inline. */
+@Composable
+private fun DilKids(kids: List<DilNode>, ctx: DilCtx) {
+    var buf = mutableListOf<DilNode>()
+    fun flush() {
+        if (buf.isEmpty()) return
+        val parts = buf.toList()
+        buf = mutableListOf()
+        Text(
+            buildAnnotatedString {
+                for (n in parts) {
+                    when (n) {
+                        is DilNode.Txt -> append(inlineAnnotated(n.text, ctx.codeBg, ctx.ink))
+                        is DilNode.Expr -> append(ExprEval(n.expr, ctx.vars).eval().text())
+                        is DilNode.El -> {}
+                    }
+                }
+            },
+            fontSize = 14.5.sp, lineHeight = 21.sp, color = ctx.ink
+        )
+    }
+    for (k in kids) {
+        if (k is DilNode.El) { flush(); DilNodeView(k, ctx) } else buf.add(k)
+    }
+    flush()
+}
+
 @Composable
 private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifier) {
     val p = ctx.p
@@ -203,7 +231,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 m,
                 verticalArrangement = if (gap > 0.dp) Arrangement.spacedBy(gap) else Arrangement.Top
             ) {
-                for (k in el.kids) DilNodeView(k, c2)
+                DilKids(el.kids, c2)
             }
         }
 
@@ -227,7 +255,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                 horizontalArrangement = arr,
                 verticalAlignment = vAlign
             ) {
-                for (k in el.kids) DilNodeView(k, ctx)
+                DilKids(el.kids, ctx)
             }
         }
 
@@ -235,7 +263,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
             modifier.then(sizeModifier(el, ctx)).padding(pad),
             verticalArrangement = if (gap > 0.dp) Arrangement.spacedBy(gap) else Arrangement.Top
         ) {
-            for (k in el.kids) DilNodeView(k, ctx)
+            DilKids(el.kids, ctx)
         }
 
         "grid" -> {
@@ -252,7 +280,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(space)) {
                         for (item in chunk) {
                             Column(Modifier.weight(1f)) {
-                                for (k in item.kids) DilNodeView(k, ctx)
+                                DilKids(item.kids, ctx)
                             }
                         }
                         for (unused in 0 until (cols - chunk.size)) {
@@ -264,7 +292,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
         }
 
         "grid-item", "griditem" -> Column(modifier.fillMaxWidth().padding(pad)) {
-            for (k in el.kids) DilNodeView(k, ctx)
+            DilKids(el.kids, ctx)
         }
 
         "title", "heading" -> {
@@ -381,23 +409,40 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
             val local = remember(el) { mutableStateOf(numAttr(el, "value", min, ctx)) }
             val rawValue = if (bound) numAttr(el, "value", min, ctx) else local.value
             val value = rawValue.coerceIn(min, max)
-            Slider(
-                value = value,
-                onValueChange = { raw ->
-                    val next = if (step > 0f) {
-                        (min + kotlin.math.round((raw - min) / step) * step).coerceIn(min, max)
-                    } else raw
-                    if (!bound) local.value = next
-                    runHandler(el, "onChange", ctx, DilVal.Num(next.toDouble()))
-                },
-                valueRange = min..max,
-                colors = SliderDefaults.colors(
-                    thumbColor = ctx.ink,
-                    activeTrackColor = ctx.ink,
-                    inactiveTrackColor = ctx.track
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            val label = strAttr(el, "label", ctx)
+            val unit = strAttr(el, "unit", ctx) ?: "%"
+            Column(Modifier.fillMaxWidth()) {
+                if (!label.isNullOrBlank() || unit.isNotBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label ?: "", fontSize = 13.sp, color = ctx.muted, maxLines = 1)
+                        Text(
+                            fmtNum(value.toDouble()) + unit,
+                            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ctx.ink
+                        )
+                    }
+                }
+                Slider(
+                    value = value,
+                    onValueChange = { raw ->
+                        val next = if (step > 0f) {
+                            (min + kotlin.math.round((raw - min) / step) * step).coerceIn(min, max)
+                        } else raw
+                        if (!bound) local.value = next
+                        runHandler(el, "onChange", ctx, DilVal.Num(next.toDouble()))
+                    },
+                    valueRange = min..max,
+                    colors = SliderDefaults.colors(
+                        thumbColor = ctx.ink,
+                        activeTrackColor = ctx.ink,
+                        inactiveTrackColor = ctx.track
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         "progress", "bar" -> {
@@ -432,7 +477,7 @@ private fun DilElement(el: DilNode.El, ctx: DilCtx, modifier: Modifier = Modifie
         "spacer" -> Spacer(Modifier.height(if (gap > 0.dp) gap else (numAttr(el, "height", 2f, ctx) * 4f).dp))
 
         else -> Column(modifier.fillMaxWidth()) {
-            for (k in el.kids) DilNodeView(k, ctx)
+            DilKids(el.kids, ctx)
         }
     }
 }
