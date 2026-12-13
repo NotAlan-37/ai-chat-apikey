@@ -165,14 +165,14 @@ class ChatState(val store: Store) : ViewModel() {
         store.thinking = level
     }
 
-    fun setShowReasoning(v: Boolean) {
+    fun applyReasoning(v: Boolean) {
         showReasoning = v
         store.showReasoning = v
     }
 
-    fun setAllowBlob(v: Boolean) { allowBlob = v; store.allowBlob = v }
-    fun setAllowHtml(v: Boolean) { allowHtml = v; store.allowHtml = v }
-    fun setAllowWidget(v: Boolean) { allowWidget = v; store.allowWidget = v }
+    fun applyBlob(v: Boolean) { allowBlob = v; store.allowBlob = v }
+    fun applyHtml(v: Boolean) { allowHtml = v; store.allowHtml = v }
+    fun applyWidget(v: Boolean) { allowWidget = v; store.allowWidget = v }
 
     fun testConnection() {
         if (testing) return
