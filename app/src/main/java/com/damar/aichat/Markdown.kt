@@ -1,6 +1,7 @@
 package com.damar.aichat
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,14 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -61,17 +65,42 @@ fun MessageItem(
 
     when (msg.role) {
         "user" -> {
+            val shown = if (msg.atts.isEmpty()) msg.content else msg.content.split("\n")
+                .filterNot { it.trim().startsWith("\uD83D\uDCCE") }.joinToString("\n").trim()
             Row(Modifier.fillMaxWidth().then(modifier), horizontalArrangement = Arrangement.End) {
                 Surface(
                     color = p.bubble,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
                     modifier = Modifier.widthIn(max = 320.dp)
                 ) {
-                    SelectionContainer {
-                        Text(
-                            msg.content, fontSize = 15.5.sp, lineHeight = 23.sp, color = p.ink,
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)
-                        )
+                    Column(Modifier.padding(if (shown.isBlank()) 7.dp else 8.dp)) {
+                        for (att in msg.atts) {
+                            if (att.isImage) {
+                                val bmp = remember(att.id) { attachmentImage(att) }
+                                if (bmp != null && bmp.width > 0) {
+                                    val h = (240f * bmp.height / bmp.width).coerceIn(90f, 280f)
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = att.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.padding(bottom = 6.dp).width(240.dp).height(h.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                    )
+                                } else {
+                                    UserFileChip(att)
+                                }
+                            } else {
+                                UserFileChip(att)
+                            }
+                        }
+                        if (shown.isNotBlank()) {
+                            SelectionContainer {
+                                Text(
+                                    shown, fontSize = 15.5.sp, lineHeight = 23.sp, color = p.ink,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -140,6 +169,27 @@ fun PieceView(piece: Piece, msgId: String, state: ChatState, onOpen: (Piece, Str
         PieceKind.BLOB -> BlobCard(piece)
         PieceKind.HTML -> HtmlCanvasCard(piece, onOpen = { onOpen(piece, msgId) })
         PieceKind.WIDGET -> WidgetCard(piece, state, msgId, onOpen = { onOpen(piece, msgId) })
+    }
+}
+
+@Composable
+private fun UserFileChip(att: Attachment) {
+    val p = ai()
+    Row(
+        Modifier.padding(bottom = 6.dp).widthIn(max = 260.dp).clip(RoundedCornerShape(12.dp))
+            .background(p.surface).padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Description, contentDescription = null, tint = p.muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(
+                att.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            val size = fileSizeLabel(att.bytes)
+            if (size.isNotBlank()) Text(size, fontSize = 11.sp, color = p.muted)
+        }
     }
 }
 

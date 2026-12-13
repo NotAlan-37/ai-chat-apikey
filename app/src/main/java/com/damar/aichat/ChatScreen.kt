@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -69,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -295,16 +298,6 @@ private fun Composer(state: ChatState) {
         Modifier.fillMaxWidth().imePadding().navigationBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
     ) {
-        if (state.attachments.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                for (att in state.attachments) {
-                    AttachmentChip(att) { state.removeAttachment(att.id) }
-                }
-            }
-        }
         Text(
             "Jawaban dari AI bisa salah — periksa info penting.",
             fontSize = 11.sp, color = p.muted, textAlign = TextAlign.Center,
@@ -316,10 +309,22 @@ private fun Composer(state: ChatState) {
             border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
             modifier = Modifier.fillMaxWidth().shadow(if (p.dark) 0.dp else 12.dp, RoundedCornerShape(28.dp), clip = false)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
+            Column {
+                if (state.attachments.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, top = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (att in state.attachments) {
+                            AttachPreview(att) { state.removeAttachment(att.id) }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
                 Box(
                     Modifier.size(36.dp).clip(CircleShape)
                         .combinedClickable(
@@ -374,6 +379,7 @@ private fun Composer(state: ChatState) {
                         }
                     }
                 )
+                }
             }
         }
     }
@@ -400,28 +406,53 @@ private fun Composer(state: ChatState) {
 }
 
 @Composable
-private fun AttachmentChip(att: Attachment, onRemove: () -> Unit) {
+private fun AttachPreview(att: Attachment, onRemove: () -> Unit) {
     val p = ai()
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(p.fill)
-            .padding(start = 10.dp, end = 3.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            if (att.isImage) Icons.Rounded.Image else Icons.Rounded.Description,
-            contentDescription = null, tint = p.muted, modifier = Modifier.size(14.dp)
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            att.name, fontSize = 12.sp, color = p.ink2,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp)
-        )
-        Spacer(Modifier.width(2.dp))
-        Box(
-            Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center
+    if (att.isImage) {
+        val bmp = remember(att.id) { attachmentImage(att) }
+        Box(Modifier.size(62.dp)) {
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = att.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(62.dp).clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                Box(
+                    Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)).background(p.fill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = p.muted, modifier = Modifier.size(20.dp))
+                }
+            }
+            Box(
+                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(p.ink.copy(alpha = 0.72f))
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = Color.White, modifier = Modifier.size(12.dp))
+            }
+        }
+    } else {
+        Row(
+            Modifier.height(34.dp).clip(RoundedCornerShape(10.dp)).background(p.fill)
+                .padding(start = 9.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = p.muted, modifier = Modifier.size(13.dp))
+            Icon(Icons.Rounded.Description, contentDescription = null, tint = p.muted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                att.name, fontSize = 12.sp, color = p.ink2,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp)
+            )
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = p.muted, modifier = Modifier.size(13.dp))
+            }
         }
     }
 }

@@ -60,18 +60,77 @@ object DilParser {
     fun parse(src: String): DilDoc {
         val decls = mutableListOf<String>()
         val markup = StringBuilder()
-        for (line in src.split("\n")) {
-            val t = line.trim()
-            if (t.startsWith("{@body")) {
-                var body = t.removePrefix("{@body").trim()
-                if (body.endsWith("}")) body = body.dropLast(1)
-                decls.add(body.trim())
-            } else {
-                markup.append(line).append("\n")
+        var i = 0
+        while (i < src.length) {
+            val start = src.indexOf("{@body", i)
+            if (start < 0) {
+                markup.append(src, i, src.length)
+                break
             }
+            markup.append(src, i, start)
+            var j = start + 6
+            var depth = 1
+            var quote: Char? = null
+            while (j < src.length) {
+                val c = src[j]
+                if (quote != null) {
+                    if (c == quote && src.getOrNull(j - 1) != '\\') quote = null
+                } else when (c) {
+                    '"', '\'' -> quote = c
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) break
+                    }
+                }
+                j++
+            }
+            val body = src.substring(start + 6, if (j < src.length) j else src.length)
+            decls.addAll(splitDecls(body))
+            markup.append('\n')
+            i = if (j < src.length) j + 1 else src.length
         }
         val p = MarkupParser(markup.toString())
         return DilDoc(decls, p.parseNodes())
+    }
+
+    /** Pisahkan badan {@body} jadi pernyataan per baris / titik koma. */
+    private fun splitDecls(body: String): List<String> {
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        var depth = 0
+        var quote: Char? = null
+        var k = 0
+        while (k < body.length) {
+            val c = body[k]
+            if (quote != null) {
+                sb.append(c)
+                if (c == quote && body.getOrNull(k - 1) != '\\') quote = null
+            } else when (c) {
+                '"', '\'' -> {
+                    quote = c
+                    sb.append(c)
+                }
+                '(', '[', '{' -> {
+                    depth++
+                    sb.append(c)
+                }
+                ')', ']', '}' -> {
+                    depth--
+                    sb.append(c)
+                }
+                ';', '\n' -> {
+                    if (depth == 0) {
+                        out.add(sb.toString())
+                        sb.clear()
+                    } else sb.append(' ')
+                }
+                else -> sb.append(c)
+            }
+            k++
+        }
+        if (sb.isNotBlank()) out.add(sb.toString())
+        return out.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
     /** Nilai awal semua state dari baris deklarasi. */
