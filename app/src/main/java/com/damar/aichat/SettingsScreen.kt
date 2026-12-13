@@ -211,28 +211,28 @@ fun SettingsScreen(state: ChatState) {
                         "Panel proses berpikir",
                         "Tampilkan penalaran model sebelum jawaban",
                         checked = state.showReasoning,
-                        onCheckedChange = { state.setShowReasoning(it) },
+                        onCheckedChange = { state.applyReasoning(it) },
                         showDivider = true
                     )
                     SwitchRow(
                         "Blob teks & kode",
                         "Panel teks dengan tombol salin dan unduh",
                         checked = state.allowBlob,
-                        onCheckedChange = { state.setAllowBlob(it) },
+                        onCheckedChange = { state.applyBlob(it) },
                         showDivider = true
                     )
                     SwitchRow(
                         "Canvas HTML",
                         "Halaman HTML tampil langsung di dalam chat",
                         checked = state.allowHtml,
-                        onCheckedChange = { state.setAllowHtml(it) },
+                        onCheckedChange = { state.applyHtml(it) },
                         showDivider = true
                     )
                     SwitchRow(
                         "Widget interaktif",
                         "AI menyusun widget DIL yang bisa diketuk dan digeser",
                         checked = state.allowWidget,
-                        onCheckedChange = { state.setAllowWidget(it) }
+                        onCheckedChange = { state.applyWidget(it) }
                     )
                 }
             }
