@@ -32,11 +32,11 @@ fun wrapHtml(html: String, dark: Boolean): String {
         "th,td{border:1px solid rgba(128,128,128,.35);padding:6px 8px;text-align:left}" +
         "pre,code{font-family:monospace;font-size:13px;white-space:pre-wrap;word-break:break-word}" +
         "a{color:#2F6BF6}h1,h2,h3{line-height:1.25}</style>"
-    return when {
-        headRe.containsMatchIn(html) -> html.replaceFirst(headRe) { it.value + meta }
-        htmlRe.containsMatchIn(html) -> html.replaceFirst(htmlRe) { it.value + "<head>" + meta + "</head>" }
-        else -> "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
-    }
+    val head = headRe.find(html)
+    if (head != null) return html.replaceRange(head.range, head.value + meta)
+    val root = htmlRe.find(html)
+    if (root != null) return html.replaceRange(root.range, root.value + "<head>" + meta + "</head>")
+    return "<!doctype html><html><head>" + meta + "</head><body>" + html + "</body></html>"
 }
 
 @SuppressLint("SetJavaScriptEnabled")
