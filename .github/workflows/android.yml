@@ -66,7 +66,7 @@ jobs:
         with:
           tag_name: v0.1.6
           name: AI Chat v0.1.6
-          body: "AI Chat (BYOK) 0.1.5 - desain baru yang lebih bersih, pengaturan dirapikan, riwayat layar penuh. Update langsung di atas versi lama, data tetap aman."
+          body: "AI Chat (BYOK) 0.1.6 - desain baru modern, pengaturan dirapikan jadi daftar baris, riwayat layar penuh. Update langsung di atas versi lama, data tetap aman."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true
