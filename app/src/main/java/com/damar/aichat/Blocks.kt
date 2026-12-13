@@ -189,7 +189,7 @@ fun HtmlCanvasCard(piece: Piece, onOpen: () -> Unit, modifier: Modifier = Modifi
         } else if (showCode) {
             Box(Modifier.padding(12.dp)) { CodeBlock(piece.body, "html") }
         } else {
-            HtmlView(piece.body, p.dark)
+            HtmlView(piece.body, p.dark, maxHeightDp = 1200)
         }
     }
 }

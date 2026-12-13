@@ -20,7 +20,7 @@ fun fmtNum(v: Double): String {
     if (v.isInfinite()) return if (v > 0) "∞" else "-∞"
     val r = Math.round(v)
     return if (Math.abs(v - r) < 0.0000001) r.toString() else {
-        val s = String.format(java.util.Locale.US, "%.2f", v)
+        val s = String.format(java.util.Locale.US, "%.1f", v)
         s.trimEnd('0').trimEnd('.')
     }
 }
