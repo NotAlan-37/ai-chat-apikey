@@ -187,28 +187,34 @@ private fun DilNodeView(node: DilNode, ctx: DilCtx, modifier: Modifier = Modifie
 /** Anak-anak node: gabungkan Txt/Expr berurutan jadi satu Text inline. */
 @Composable
 private fun DilKids(kids: List<DilNode>, ctx: DilCtx) {
+    val runs = mutableListOf<List<DilNode>>()
+    val els = mutableListOf<DilNode?>()
     var buf = mutableListOf<DilNode>()
-    fun flush() {
-        if (buf.isEmpty()) return
-        val parts = buf.toList()
-        buf = mutableListOf()
-        Text(
-            buildAnnotatedString {
-                for (n in parts) {
-                    when (n) {
-                        is DilNode.Txt -> append(inlineAnnotated(n.text, ctx.codeBg, ctx.ink))
-                        is DilNode.Expr -> append(ExprEval(n.expr, ctx.vars).eval().text())
-                        is DilNode.El -> {}
-                    }
-                }
-            },
-            fontSize = 14.5.sp, lineHeight = 21.sp, color = ctx.ink
-        )
-    }
     for (k in kids) {
-        if (k is DilNode.El) { flush(); DilNodeView(k, ctx) } else buf.add(k)
+        if (k is DilNode.El) {
+            if (buf.isNotEmpty()) { runs.add(buf.toList()); els.add(null); buf = mutableListOf() }
+            els.add(k)
+        } else buf.add(k)
     }
-    flush()
+    if (buf.isNotEmpty()) { runs.add(buf.toList()); els.add(null) }
+    var r = 0
+    for (e in els) {
+        if (e == null) {
+            val parts = runs[r]; r++
+            Text(
+                buildAnnotatedString {
+                    for (n in parts) {
+                        when (n) {
+                            is DilNode.Txt -> append(inlineAnnotated(n.text, ctx.codeBg, ctx.ink))
+                            is DilNode.Expr -> append(ExprEval(n.expr, ctx.vars).eval().text())
+                            is DilNode.El -> {}
+                        }
+                    }
+                },
+                fontSize = 14.5.sp, lineHeight = 21.sp, color = ctx.ink
+            )
+        } else DilNodeView(e, ctx)
+    }
 }
 
 @Composable
