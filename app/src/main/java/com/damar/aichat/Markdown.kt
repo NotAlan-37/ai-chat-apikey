@@ -44,6 +44,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -138,12 +140,10 @@ fun MessageItem(
                         }
                         for (att in files) UserFileChip(att)
                         if (shown.isNotBlank()) {
-                            SelectionContainer {
-                                Text(
-                                    shown, fontSize = 15.5.sp, lineHeight = 23.sp, color = p.ink,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
+                            Text(
+                                shown, fontSize = 15.5.sp, lineHeight = 23.sp, color = p.ink,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
                         }
                     }
                 }
@@ -176,7 +176,12 @@ fun MessageItem(
             }
         }
         else -> {
-            Column(Modifier.fillMaxWidth().then(modifier)) {
+            var selKey by remember(msg.id) { mutableIntStateOf(0) }
+            Column(
+                Modifier.fillMaxWidth().then(modifier).pointerInput(msg.id) {
+                    detectTapGestures(onTap = { selKey++ })
+                }
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(p.accentSoft),
@@ -231,9 +236,13 @@ fun MessageItem(
                         }
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        for (piece in splitPieces(msg.content)) {
-                            PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
+                    key(selKey) {
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                                for (piece in splitPieces(msg.content)) {
+                                    PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
+                                }
+                            }
                         }
                     }
                     if (msg.status.isNotBlank()) {
@@ -357,13 +366,11 @@ fun CodeBlock(code: String, lang: String) {
                 }.padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
-        SelectionContainer {
-            Text(
-                code, color = p.codeInk, fontSize = 12.5.sp, lineHeight = 19.sp,
-                fontFamily = FontFamily.Monospace, softWrap = false,
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
-            )
-        }
+        Text(
+            code, color = p.codeInk, fontSize = 12.5.sp, lineHeight = 19.sp,
+            fontFamily = FontFamily.Monospace, softWrap = false,
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
+        )
     }
 }
 

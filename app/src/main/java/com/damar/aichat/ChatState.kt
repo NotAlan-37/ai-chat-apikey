@@ -1,5 +1,6 @@
 package com.damar.aichat
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -17,6 +18,16 @@ class ChatStateFactory(private val store: Store) : ViewModelProvider.Factory {
 }
 
 class ChatState(val store: Store) : ViewModel() {
+
+    var updateAuto by mutableStateOf(store.updateCheck)
+        private set
+    var updateRelease by mutableStateOf<UpdateRelease?>(null)
+        private set
+    var updateChecking by mutableStateOf(false)
+        private set
+    var updateStatus by mutableStateOf("")
+        private set
+    private var startupChecked = false
 
     var screen by mutableStateOf("chat")
         private set
@@ -77,9 +88,16 @@ class ChatState(val store: Store) : ViewModel() {
     var modelTestStatus by mutableStateOf("")
         private set
 
-    val messages = mutableStateListOf<Msg>()
+    var messages by mutableStateOf<androidx.compose.runtime.snapshots.SnapshotStateList<Msg>>(mutableStateListOf())
+        private set
     val conversations = mutableStateListOf<Conversation>()
     val attachments = mutableStateListOf<Attachment>()
+
+    /** Daftar pesan per percakapan yang punya proses AI berjalan (tetap hidup saat sesi diganti). */
+    private val liveLists = mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<Msg>>()
+
+    var runningConvId by mutableStateOf<String?>(null)
+        private set
 
     private var handle: ApiHandle? = null
     private var testToken = 0
@@ -394,7 +412,7 @@ class ChatState(val store: Store) : ViewModel() {
     // ---------- chat ----------
     fun sendText(text: String) {
         val t = text.trim()
-        if ((t.isEmpty() && attachments.isEmpty()) || streaming) return
+        if ((t.isEmpty() && attachments.isEmpty()) || streaming || runningConvId != null) return
         if (!isConfigured()) {
             messages.add(Msg(role = "error", content = "Isi API key dan pilih model terlebih dahulu.", providerId = providerId))
             if (!setupPromptDismissed) setupPrompt = true
@@ -426,28 +444,30 @@ class ChatState(val store: Store) : ViewModel() {
     }
 
     fun startEdit(msg: Msg) {
-        if (streaming) return
+        if (streaming || runningConvId != null) return
         editId = msg.id
         draft = msg.content.split("\n").filterNot { it.trim().startsWith("📎") }.joinToString("\n").trim()
         attachments.clear()
+        attachments.addAll(msg.atts)
         screen = "chat"
     }
 
     fun cancelEdit() { editId = null }
 
     fun revertTo(msg: Msg) {
-        if (streaming) return
+        if (streaming || runningConvId != null) return
         val idx = messages.indexOfFirst { it.id == msg.id }
         if (idx < 0) return
         while (messages.size > idx) messages.removeAt(messages.size - 1)
         draft = msg.content.split("\n").filterNot { it.trim().startsWith("📎") }.joinToString("\n").trim()
         attachments.clear()
+        attachments.addAll(msg.atts)
         editId = null
         saveCurrent()
     }
 
     fun regenerateAt(index: Int) {
-        if (streaming) return
+        if (streaming || runningConvId != null) return
         if (!isConfigured()) {
             setupPrompt = true
             return
@@ -558,6 +578,8 @@ class ChatState(val store: Store) : ViewModel() {
     private fun sendInternal() {
         val streamOn = streamingOn
         val activeProvider = providerId
+        val runProvider = providerId
+        val runModel = model
         val p = provider()
         val promptThink = p.reasoning == "prompt" && thinkingLevel != "auto"
         val contentBuf = StringBuilder()
@@ -568,8 +590,13 @@ class ChatState(val store: Store) : ViewModel() {
         var round = 0
         val startedAt = System.currentTimeMillis()
         val searchLog = StringBuilder()
+        var lastPersist = 0L
 
-        messages.add(Msg(role = "assistant", content = "", providerId = activeProvider))
+        val runConv = convId ?: System.currentTimeMillis().toString().also { convId = it }
+        val runList = messages
+        liveLists[runConv] = runList
+        runningConvId = runConv
+        runList.add(Msg(role = "assistant", content = "", providerId = activeProvider))
         streaming = true
         val h = ApiHandle()
         handle = h
@@ -577,7 +604,7 @@ class ChatState(val store: Store) : ViewModel() {
         val history = mutableListOf<ChatMsg>()
         val sys = buildSystem()
         if (sys.isNotBlank()) history.add(ChatMsg("system", sys))
-        val visible = messages.dropLast(1).filter { it.role == "user" || it.role == "assistant" }
+        val visible = runList.dropLast(1).filter { it.role == "user" || it.role == "assistant" }
         for (m in visible) {
             if (m.content.isBlank() && m.atts.isEmpty()) continue
             val images = if (m.role == "user") m.atts.filter { it.isImage }.mapNotNull { a -> val d = store.imageBase64(a); if (d.isBlank()) null else a.mime to d } else emptyList()
@@ -587,7 +614,7 @@ class ChatState(val store: Store) : ViewModel() {
         fun patch(block: (Msg) -> Msg) {
             main.post {
                 if (handle !== h) return@post
-                val idx = messages.lastIndex
+                val idx = runList.lastIndex
                 if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = block(messages[idx])
             }
         }
@@ -600,12 +627,17 @@ class ChatState(val store: Store) : ViewModel() {
                     thinkMs = thinkMs
                 )
             }
+            val nowPersist = System.currentTimeMillis()
+            if (nowPersist - lastPersist > 2000L) {
+                lastPersist = nowPersist
+                main.post { if (handle === h) persistRun(runConv, runList, runProvider, runModel) }
+            }
         }
 
         fun setStatus(text: String) {
             main.post {
                 if (handle !== h) return@post
-                val idx = messages.lastIndex
+                val idx = runList.lastIndex
                 if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = messages[idx].copy(status = text)
             }
         }
@@ -613,9 +645,10 @@ class ChatState(val store: Store) : ViewModel() {
         fun fail(msg: String) {
             main.post {
                 if (handle !== h) return@post
-                streaming = false
                 handle = null
-                val idx = messages.lastIndex
+                runningConvId = null
+                if (convId == runConv) streaming = false
+                val idx = runList.lastIndex
                 if (idx >= 0 && messages[idx].role == "assistant") {
                     if (contentBuf.isBlank() && reasoningBuf.isBlank()) {
                         messages[idx] = Msg(role = "error", content = msg, providerId = activeProvider)
@@ -628,21 +661,22 @@ class ChatState(val store: Store) : ViewModel() {
                             genMs = System.currentTimeMillis() - startedAt,
                             status = ""
                         )
-                        messages.add(Msg(role = "error", content = msg, providerId = activeProvider))
+                        runList.add(Msg(role = "error", content = msg, providerId = activeProvider))
                     }
                 } else {
-                    messages.add(Msg(role = "error", content = msg, providerId = activeProvider))
+                    runList.add(Msg(role = "error", content = msg, providerId = activeProvider))
                 }
-                saveCurrent()
+                persistRun(runConv, runList, runProvider, runModel)
             }
         }
 
         fun finish() {
             main.post {
                 if (handle !== h) return@post
-                streaming = false
                 handle = null
-                val idx = messages.lastIndex
+                runningConvId = null
+                if (convId == runConv) streaming = false
+                val idx = runList.lastIndex
                 if (idx >= 0 && messages[idx].role == "assistant") {
                     val finalContent = stripWebMarkers(contentBuf.toString())
                     if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
@@ -664,7 +698,7 @@ class ChatState(val store: Store) : ViewModel() {
                         )
                     }
                 }
-                saveCurrent()
+                persistRun(runConv, runList, runProvider, runModel)
             }
         }
 
@@ -707,7 +741,7 @@ class ChatState(val store: Store) : ViewModel() {
                         contentBuf.setLength(0)
                         reasoningBuf.setLength(0)
                         main.post {
-                            val idx = messages.lastIndex
+                            val idx = runList.lastIndex
                             if (idx >= 0 && messages[idx].role == "assistant") {
                                 messages[idx] = messages[idx].copy(content = "", reasoning = "", status = "Mencari di web: " + q)
                             }
@@ -736,6 +770,7 @@ class ChatState(val store: Store) : ViewModel() {
         val h = handle
         handle = null
         h?.cancel()
+        runningConvId = null
         streaming = false
         val idx = messages.lastIndex
         if (idx >= 0 && messages[idx].role == "assistant") {
@@ -743,29 +778,30 @@ class ChatState(val store: Store) : ViewModel() {
             if (m.content.isBlank() && m.reasoning.isBlank()) messages.removeAt(idx)
             else messages[idx] = m.copy(content = m.content + if (m.content.isBlank()) "" else "\n\n_(dihentikan)_")
         }
-        saveCurrent()
+        if (convId != null) {
+            liveLists[convId!!] = messages
+            persistRun(convId!!, messages, providerId, model)
+        }
     }
 
-    fun saveCurrent() {
-        val snapshot = messages.filter { it.role != "error" && (it.content.isNotBlank() || it.reasoning.isNotBlank()) }
+    private fun persistRun(id: String, src: List<Msg>, prov: String, mod: String) {
+        val snapshot = src.filter { it.role != "error" && (it.content.isNotBlank() || it.reasoning.isNotBlank()) }
         if (snapshot.isEmpty()) return
         val firstUser = snapshot.firstOrNull { it.role == "user" }?.content ?: "Chat baru"
         val title = firstUser.replace("\n", " ").take(46)
         val now = System.currentTimeMillis()
-        val existing = conversations.firstOrNull { it.id == convId }
+        val existing = conversations.firstOrNull { it.id == id }
         if (existing != null) {
             conversations.remove(existing)
-            existing.title = title
-            existing.providerId = providerId
-            existing.model = model
+            if (!existing.titleLocked) existing.title = title
+            existing.providerId = prov
+            existing.model = mod
             existing.updatedAt = now
             existing.messages.clear()
             existing.messages.addAll(snapshot)
             conversations.add(0, existing)
         } else {
-            val id = now.toString()
-            convId = id
-            conversations.add(0, Conversation(id, title, providerId, model, now, snapshot.toMutableList()))
+            conversations.add(0, Conversation(id, title, prov, mod, now, snapshot.toMutableList()))
         }
         while (conversations.size > Store.MAX_CONVERSATIONS) {
             val removed = conversations.removeAt(conversations.size - 1)
@@ -774,14 +810,20 @@ class ChatState(val store: Store) : ViewModel() {
         store.saveConversations(conversations)
     }
 
+    fun saveCurrent() {
+        val id = convId ?: System.currentTimeMillis().toString().also { convId = it }
+        liveLists[id] = messages
+        persistRun(id, messages, providerId, model)
+    }
+
     fun newChat() {
-        handle?.cancel()
-        handle = null
-        streaming = false
+        // Proses AI di sesi lain tetap berjalan di background.
+        saveCurrent()
         testing = false
         testStatus = ""
         convId = null
-        messages.clear()
+        messages = mutableStateListOf()
+        streaming = false
         attachments.clear()
         widgetVars.clear()
         draft = ""
@@ -789,27 +831,100 @@ class ChatState(val store: Store) : ViewModel() {
     }
 
     fun openConversation(c: Conversation) {
-        handle?.cancel()
-        handle = null
-        streaming = false
+        saveCurrent()
+        val live = liveLists[c.id]
+        messages = live ?: mutableStateListOf<Msg>().apply { addAll(c.messages) }.also { liveLists[c.id] = it }
         convId = c.id
         providerId = c.providerId
         store.activeProvider = c.providerId
         reloadProviderFields()
         if (c.model.isNotBlank()) model = c.model
-        messages.clear()
-        messages.addAll(c.messages)
+        streaming = runningConvId == c.id
         attachments.clear()
         widgetVars.clear()
         draft = ""
         screen = "chat"
     }
 
+    fun togglePin(c: Conversation) {
+        c.pinned = !c.pinned
+        val idx = conversations.indexOf(c)
+        if (idx >= 0) {
+            conversations.removeAt(idx)
+            conversations.add(0, c)
+        }
+        store.saveConversations(conversations)
+    }
+
+    fun renameConversation(c: Conversation, name: String) {
+        val n = name.trim()
+        if (n.isBlank()) return
+        c.title = n.take(80)
+        c.titleLocked = true
+        store.saveConversations(conversations)
+    }
+
+    fun applyUpdateAuto(on: Boolean) {
+        updateAuto = on
+        store.updateCheck = on
+    }
+
+    fun downloadedUpdateVersion(): String = store.updateVersion
+
+    fun dismissUpdate() {
+        updateRelease = null
+        updateStatus = ""
+    }
+
+    fun startupUpdateCheck(context: Context) {
+        if (startupChecked) return
+        startupChecked = true
+        val ready = store.updateVersion
+        if (ready.isNotBlank() && !Updates.isNewer(ready, BuildConfig.VERSION_NAME)) {
+            Updates.clearDownload(context)
+            store.updateVersion = ""
+            store.updateNotes = ""
+        }
+        if (updateAuto) checkUpdate(context, false)
+    }
+
+    fun checkUpdate(context: Context, manual: Boolean) {
+        if (updateChecking) return
+        updateChecking = true
+        updateStatus = ""
+        Updates.latest { rel, err ->
+            updateChecking = false
+            if (err != null) {
+                if (manual) updateStatus = err
+                return@latest
+            }
+            if (rel == null) {
+                if (manual) updateStatus = "Rilis belum tersedia."
+                return@latest
+            }
+            if (Updates.isNewer(rel.version, BuildConfig.VERSION_NAME)) {
+                updateRelease = rel
+            } else if (manual) {
+                updateStatus = "Kamu sudah memakai versi terbaru (" + BuildConfig.VERSION_NAME + ")."
+            }
+        }
+    }
+
+    /** True kalau percakapan ini masih punya proses AI yang berjalan. */
+    fun isRunning(id: String?): Boolean = id != null && runningConvId == id
+
     fun deleteConversation(c: Conversation) {
         conversations.removeAll { it.id == c.id }
+        liveLists.remove(c.id)
+        if (runningConvId == c.id) {
+            handle?.cancel()
+            handle = null
+            runningConvId = null
+            streaming = false
+        }
         if (convId == c.id) {
             convId = null
-            if (messages.isNotEmpty()) messages.clear()
+            messages = mutableStateListOf()
         }
         store.saveConversations(conversations)
     }
@@ -817,11 +932,13 @@ class ChatState(val store: Store) : ViewModel() {
     fun wipe() {
         handle?.cancel()
         handle = null
+        runningConvId = null
+        liveLists.clear()
         streaming = false
         testing = false
         testStatus = ""
         conversations.clear()
-        messages.clear()
+        messages = mutableStateListOf()
         attachments.clear()
         widgetVars.clear()
         convId = null

@@ -50,7 +50,16 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          find app/build/outputs/apk -name "*.apk" -exec cp {} out/ \;
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          echo "Versi: $VER"
+          for f in $(find app/build/outputs/apk -name "*.apk"); do
+            base=$(basename "$f")
+            case "$base" in
+              app-release.apk) cp "$f" "out/AIchat-${VER}-release.apk" ;;
+              app-debug.apk)   cp "$f" "out/AIchat-${VER}-debug.apk" ;;
+              *)               cp "$f" out/ ;;
+            esac
+          done
           ls -la out || true
 
       - name: Upload APK
@@ -64,9 +73,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.0
-          name: AI Chat v0.5.0
-          body: "AI Chat (BYOK) 0.5.0 - gambar tersimpan setelah app ditutup, strip gambar kecil dengan pratinjau, markdown lengkap (tabel, task list, spoiler, math, footnote, details), jarak chat lebih rapat, ikon baru, widget tidak berkedip dan tanpa menu titik-tiga. Update langsung di atas versi lama."
+          tag_name: v0.6.0
+          name: AI Chat v0.6.0
+          body: "AI Chat (BYOK) 0.6.0 - update langsung dari dalam app (unduh, pasang, cek manual), AI tetap berjalan saat pindah sesi, riwayat dengan pin dan menu tekan lama, seleksi hanya di jawaban AI, revert menyertakan media, widget tidak berkedip. Paket baru project.alan.aichat: terpasang sebagai app baru."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true

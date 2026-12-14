@@ -187,6 +187,36 @@ fun SettingsScreen(state: ChatState) {
             }
 
             item {
+                SectionLabel("Pembaruan")
+                GroupCard {
+                    SwitchRow(
+                        "Periksa update otomatis",
+                        "Cek rilis terbaru saat app dibuka",
+                        checked = state.updateAuto,
+                        onCheckedChange = { state.applyUpdateAuto(it) },
+                        showDivider = true
+                    )
+                    NavRow(
+                        "Cek update sekarang",
+                        subtitle = if (state.updateChecking) "Memeriksa rilis terbaru…" else state.updateStatus.ifBlank { "Hanya versi terbaru yang ditawarkan" },
+                        value = if (state.updateChecking) "…" else "",
+                        showChevron = false,
+                        onClick = { state.checkUpdate(context, true) }
+                    )
+                    val ready = state.downloadedUpdateVersion()
+                    if (ready.isNotBlank()) {
+                        NavRow(
+                            "Update " + ready + " siap dipasang",
+                            subtitle = "Ketuk untuk membuka pemasang",
+                            value = "Pasang",
+                            showDivider = true,
+                            onClick = { Updates.install(context) }
+                        )
+                    }
+                }
+            }
+
+            item {
                 SectionLabel("Aplikasi")
                 GroupCard {
                     NavRow("Nama kamu", value = state.userNameTxt.ifBlank { "Belum diisi" }, showDivider = true, onClick = { edit = EditTarget.NAME })
