@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -80,7 +80,7 @@ class ProviderConfig(
 object Providers {
     const val DEFAULT_SYSTEM_PROMPT =
         "Kamu adalah asisten AI yang membantu. Jawab dalam Bahasa Indonesia kecuali pengguna memakai bahasa lain."
-    const val DEFAULT_USER_NAME = "Damar"
+    const val DEFAULT_USER_NAME = ""
 
     val list = mutableStateListOf<ProviderConfig>()
     private val fallback = ProviderConfig("custom", "Server sendiri", "", "openai-compatible", false)
@@ -103,7 +103,7 @@ object Providers {
             make("openai", "OpenAI", "https://api.openai.com/v1", "openai"),
             make("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini"),
             make("claude", "Claude", "https://api.anthropic.com/v1", "claude"),
-            make("custom", "Server sendiri", "http://192.168.1.10:11434/v1", "openai-compatible", false)
+            make("custom", "Server sendiri", "", "openai-compatible", false)
         )
     }
 }

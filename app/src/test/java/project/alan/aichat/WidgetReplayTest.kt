@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule

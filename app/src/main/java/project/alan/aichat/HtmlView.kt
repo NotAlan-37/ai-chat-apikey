@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AColor

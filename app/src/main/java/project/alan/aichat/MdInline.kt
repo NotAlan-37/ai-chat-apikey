@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString

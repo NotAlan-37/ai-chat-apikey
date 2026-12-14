@@ -5,27 +5,34 @@ plugins {
 }
 
 android {
-    namespace = "com.damar.aichat"
+    namespace = "project.alan.aichat"
     compileSdk = 34
 
     defaultConfig {
         applicationId = "project.alan.aichat"
         minSdk = 24
         targetSdk = 34
-        versionCode = 21
-        versionName = "0.6.1"
+        versionCode = 22
+        versionName = "0.7.0"
     }
 
-    // Keystore tetap yang sama untuk debug & release: APK baru bisa di-install
-    // langsung di atas versi lama (update), data tidak hilang. Jangan diganti.
+    // Keystore TIDAK disimpan di repo. Saat build, file release.jks dibuat dari
+    // secret CI. Kredensial dibaca dari environment, tidak pernah ditulis di sini.
+    val ksFile = file(System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() } ?: "release.jks")
+    val ksPass = System.getenv("KEYSTORE_PASSWORD")
+    val ksAlias = System.getenv("KEY_ALIAS")
+    val keyPass = System.getenv("KEY_PASSWORD") ?: ksPass
+    val signed = ksFile.exists() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank()
     signingConfigs {
-        create("aichat") {
-            storeFile = file("aichat.jks")
-            storePassword = "ai-chat-2026"
-            keyAlias = "aichat"
-            keyPassword = "ai-chat-2026"
-            enableV1Signing = true
-            enableV2Signing = true
+        if (signed) {
+            create("release") {
+                storeFile = ksFile
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = keyPass
+                enableV1Signing = true
+                enableV2Signing = true
+            }
         }
     }
 
@@ -37,10 +44,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("aichat")
+            if (signed) signingConfig = signingConfigs.getByName("release")
         }
         debug {
-            signingConfig = signingConfigs.getByName("aichat")
+            if (signed) signingConfig = signingConfigs.getByName("release")
         }
     }
 

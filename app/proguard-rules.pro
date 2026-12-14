@@ -6,8 +6,8 @@
 # karena semua akses dilakukan langsung dengan kunci string literal.
 
 # Simpan nama kelas ViewModel agar factory tetap jelas saat debugging.
--keep class com.damar.aichat.ChatState { *; }
--keep class com.damar.aichat.Store { *; }
+-keep class project.alan.aichat.ChatState { *; }
+-keep class project.alan.aichat.Store { *; }
 
 # Jangan buang anotasi Compose.
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault

@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 /** Jenis potongan di dalam jawaban asisten. */
 enum class PieceKind { TEXT, CODE, BLOB, HTML, WIDGET }

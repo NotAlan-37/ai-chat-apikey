@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.net.Uri
 import android.widget.Toast

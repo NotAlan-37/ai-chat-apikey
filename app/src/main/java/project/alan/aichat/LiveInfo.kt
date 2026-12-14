@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import java.text.SimpleDateFormat
 import java.util.Date

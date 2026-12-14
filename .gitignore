@@ -23,5 +23,6 @@ dist/
 .DS_Store
 Thumbs.db
 
-# PENTING: app/aichat.jks SENGAJA di-commit agar update bisa ditimpa tanpa install ulang.
-# Jangan pernah menghapus / menggantinya.
+# Rahasia signing (JANGAN di-commit)
+*.jks
+*.keystore

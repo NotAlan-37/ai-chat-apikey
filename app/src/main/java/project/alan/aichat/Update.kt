@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -124,10 +124,56 @@ object Updates {
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
     }
 
+    /** Ambil sertifikat penandatangan dari META-INF/*.RSA di dalam APK (DER). */
+    fun certBytesInApk(file: File): ByteArray? = runCatching {
+        java.util.zip.ZipFile(file).use { zip ->
+            val entry = zip.entries().toList()
+                .firstOrNull { it.name.startsWith("META-INF/") && it.name.endsWith(".RSA", true) }
+                ?: return@use null
+            zip.getInputStream(entry).use { input ->
+                java.security.cert.CertificateFactory.getInstance("X.509")
+                    .generateCertificates(input).firstOrNull()?.encoded
+            }
+        }
+    }.getOrNull()
+
+    /** Sertifikat app yang sedang terpasang (DER). */
+    fun installedCert(ctx: Context): ByteArray? = runCatching {
+        val pm = ctx.packageManager
+        if (Build.VERSION.SDK_INT >= 28) {
+            pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+                .signatures?.firstOrNull()?.toByteArray()
+        }
+    }.getOrNull()
+
+    /** True kalau APK ditandatangani kunci yang sama dengan app terpasang. */
+    fun signatureMatchesInstalled(ctx: Context, file: File): Boolean {
+        val a = certBytesInApk(file) ?: return false
+        val b = installedCert(ctx) ?: return false
+        return sameCert(a, b)
+    }
+
+    /** Dibandingkan lewat sidik jari SHA-256 supaya tahan perbedaan encoding DER. */
+    fun sameCert(a: ByteArray?, b: ByteArray?): Boolean {
+        if (a == null || b == null) return false
+        if (a.contentEquals(b)) return true
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest(a).contentEquals(md.digest(b))
+    }
+
     fun install(ctx: Context) {
         val f = apkFile(ctx)
         if (!f.exists() || f.length() < 1024) {
             Toast.makeText(ctx, "APK update belum diunduh.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!signatureMatchesInstalled(ctx, f)) {
+            clearDownload(ctx)
+            Toast.makeText(ctx, "APK update ditolak: tanda tangannya beda dengan app ini.", Toast.LENGTH_LONG).show()
             return
         }
         runCatching {
@@ -216,6 +262,11 @@ class UpdateService : Service() {
             }
             conn.disconnect()
             if (tmp.length() < 1024) throw IllegalStateException("Berkas kosong")
+            // Hanya APK bertanda tangan kunci app ini yang boleh dipasang.
+            if (!Updates.signatureMatchesInstalled(this, tmp)) {
+                tmp.delete()
+                throw IllegalStateException("Tanda tangan APK belum cocok dengan app ini")
+            }
             val apk = Updates.apkFile(this)
             runCatching { apk.delete() }
             if (!tmp.renameTo(apk)) {

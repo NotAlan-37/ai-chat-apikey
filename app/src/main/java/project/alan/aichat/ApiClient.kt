@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import org.json.JSONArray
 import org.json.JSONObject

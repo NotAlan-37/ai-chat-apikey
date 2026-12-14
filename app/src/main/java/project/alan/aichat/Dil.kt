@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 /** Nilai di dalam interpreter DIL. */
 sealed class DilVal {

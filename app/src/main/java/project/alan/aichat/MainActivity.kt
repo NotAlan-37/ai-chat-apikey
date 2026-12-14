@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.os.Build
 import android.os.Bundle

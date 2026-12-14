@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background

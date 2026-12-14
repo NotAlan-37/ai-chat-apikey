@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.RepeatMode

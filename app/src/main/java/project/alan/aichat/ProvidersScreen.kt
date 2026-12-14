@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background

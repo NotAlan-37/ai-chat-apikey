@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

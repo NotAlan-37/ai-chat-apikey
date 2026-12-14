@@ -1,4 +1,4 @@
-package com.damar.aichat
+package project.alan.aichat
 
 import android.widget.Toast
 import androidx.compose.foundation.Image

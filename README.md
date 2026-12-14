@@ -4,7 +4,7 @@ Aplikasi Android chat AI dengan API key milik sendiri. Prototipe desain ada di f
 
 ## Identitas aplikasi (JANGAN diubah)
 
-- applicationId / namespace: `com.damar.aichat`
+- applicationId / namespace: `project.alan.aichat`
 - Signing keystore: `app/aichat.jks` (alias `aichat`, password `ai-chat-2026`)
 
 Identitas dan keystore yang tetap + versionCode yang naik adalah syarat APK baru bisa di-install langsung di atas versi lama (update tanpa install ulang, data chat dan API key tetap aman). Jangan pernah mengganti keystore atau applicationId di tengah jalan.
