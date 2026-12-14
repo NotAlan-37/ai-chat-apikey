@@ -142,7 +142,9 @@ data class Conversation(
     var providerId: String,
     var model: String,
     var updatedAt: Long,
-    val messages: MutableList<Msg>
+    val messages: MutableList<Msg>,
+    var pinned: Boolean = false,
+    var titleLocked: Boolean = false
 )
 
 /** Enkripsi API key dengan kunci AES-GCM di AndroidKeyStore. */
@@ -319,6 +321,18 @@ class Store(context: Context) {
         get() = prefs.getBoolean("setup_prompt_dismissed", false)
         set(v) { prefs.edit().putBoolean("setup_prompt_dismissed", v).apply() }
 
+    var updateCheck: Boolean
+        get() = prefs.getBoolean("update_check", true)
+        set(v) { prefs.edit().putBoolean("update_check", v).apply() }
+
+    var updateVersion: String
+        get() = prefs.getString("update_ver", "") ?: ""
+        set(v) { prefs.edit().putString("update_ver", v).apply() }
+
+    var updateNotes: String
+        get() = prefs.getString("update_notes", "") ?: ""
+        set(v) { prefs.edit().putString("update_notes", v).apply() }
+
     var temperature: Float
         get() = prefs.getFloat("temperature", 0.7f).coerceIn(0f, 2f)
         set(v) { prefs.edit().putFloat("temperature", v.coerceIn(0f, 2f)).apply() }
@@ -424,7 +438,9 @@ class Store(context: Context) {
                     providerId = o.optString("provider", "deepseek"),
                     model = o.optString("model", ""),
                     updatedAt = o.optLong("updatedAt", 0L),
-                    messages = msgs
+                    messages = msgs,
+                    pinned = o.optBoolean("pinned", false),
+                    titleLocked = o.optBoolean("titleLocked", false)
                 ))
             }
         } catch (e: Exception) {
@@ -496,6 +512,8 @@ class Store(context: Context) {
                     .put("provider", c.providerId)
                     .put("model", c.model)
                     .put("updatedAt", c.updatedAt)
+                    .put("pinned", c.pinned)
+                    .put("titleLocked", c.titleLocked)
                     .put("messages", ma)
             )
         }

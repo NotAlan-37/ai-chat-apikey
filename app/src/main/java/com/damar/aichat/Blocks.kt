@@ -218,9 +218,10 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
         }
     }
     var lastDoc by remember(piece.index) { mutableStateOf<DilDoc?>(null) }
-    // Parse ditahan per ~48 karakter supaya widget tidak berkedip tiap token.
-    val parseKey = if (piece.closed) -2 else piece.body.length / 48
-    val parsed = remember(parseKey, piece.closed) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    // Jangan render DIL setengah jadi: parse hanya setelah fence ditutup.
+    val parsed = remember(piece.closed, piece.body) {
+        if (piece.closed) runCatching { DilParser.parse(piece.body) }.getOrNull() else null
+    }
     if (parsed != null && parsed.roots.isNotEmpty()) lastDoc = parsed
     val doc = parsed ?: lastDoc
     val shape = RoundedCornerShape(18.dp)
@@ -232,24 +233,17 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
         ) {
             when {
                 showCode -> WidgetSource(piece)
+                !piece.closed -> Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    TypingDots()
+                    Spacer(Modifier.height(8.dp))
+                    Text("Menyusun widget…", fontSize = 12.sp, color = p.muted)
+                }
                 doc == null || doc.roots.isEmpty() -> Column(Modifier.padding(14.dp)) {
                     Text("Widget tidak bisa ditampilkan", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.err)
                     Spacer(Modifier.height(3.dp))
                     Text("Format DIL tidak dikenali. Tekan lama untuk memeriksa kodenya.", fontSize = 12.sp, color = p.muted)
                 }
-                else -> {
-                    DilWidget(doc, state.dilVars(msgId + "#" + piece.index, doc), Modifier.fillMaxWidth())
-                    if (!piece.closed) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 2.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TypingDots()
-                            Spacer(Modifier.width(7.dp))
-                            Text("Menyusun widget…", fontSize = 11.5.sp, color = p.muted)
-                        }
-                    }
-                }
+                else -> DilWidget(doc, state.dilVars(msgId + "#" + piece.index, doc), Modifier.fillMaxWidth())
             }
         }
 

@@ -7,8 +7,10 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,9 +37,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -56,10 +66,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
     val p = ai()
@@ -70,6 +80,11 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
         label = "drawer"
     )
     val scrim by animateFloatAsState(if (open) 1f else 0f, tween(if (open) 260 else 180), label = "scrim")
+
+    var sheetConv by remember { mutableStateOf<Conversation?>(null) }
+    var infoConv by remember { mutableStateOf<Conversation?>(null) }
+    var editConv by remember { mutableStateOf<Conversation?>(null) }
+    var editName by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
 
     if (open || scrim > 0.01f) {
@@ -120,31 +135,23 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
                             Text("Chat yang kamu mulai muncul di sini.", fontSize = 12.sp, color = p.muted)
                         }
                     } else {
+                        val ordered = state.conversations.sortedWith(
+                            compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt }
+                        )
                         LazyColumn(
                             Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            var lastGroup = ""
-                            items(state.conversations, key = { it.id }) { conv ->
-                                val group = dateGroup(conv.updatedAt)
-                                val showLabel = group != lastGroup
-                                lastGroup = group
-                                if (showLabel) {
-                                    Text(
-                                        group,
-                                        fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                                        color = p.muted,
-                                        modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 6.dp)
-                                    )
-                                }
+                            items(ordered, key = { it.id }) { conv ->
                                 Column(Modifier.animateItem()) {
-                                DrawerRow(
-                                    conv = conv,
-                                    current = conv.id == state.convId,
-                                    providerName = state.providerName(conv.providerId),
-                                    onOpen = { state.openConversation(conv); onClose() },
-                                    onDelete = { pendingDelete = conv }
-                                )
+                                    DrawerRow(
+                                        conv = conv,
+                                        current = conv.id == state.convId,
+                                        running = state.isRunning(conv.id),
+                                        onClick = { state.openConversation(conv); onClose() },
+                                        onLongPress = { sheetConv = conv }
+                                    )
                                 }
                             }
                         }
@@ -168,6 +175,78 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
 
     if (open) BackHandler { onClose() }
 
+    val sheet = sheetConv
+    if (sheet != null) {
+        ModalBottomSheet(
+            onDismissRequest = { sheetConv = null },
+            containerColor = p.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+                Text(
+                    sheet.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(state.providerName(sheet.providerId) + " · " + sheet.messages.size + " pesan", fontSize = 12.sp, color = p.muted)
+                Spacer(Modifier.height(10.dp))
+                SheetAction(Icons.Rounded.Info, "Info") { infoConv = sheet; sheetConv = null }
+                SheetAction(Icons.Rounded.Edit, "Edit nama") { editConv = sheet; editName = sheet.title; sheetConv = null }
+                SheetAction(
+                    Icons.Rounded.PushPin,
+                    if (sheet.pinned) "Lepas pin" else "Pin ke atas"
+                ) { state.togglePin(sheet); sheetConv = null }
+                SheetAction(Icons.Rounded.Delete, "Hapus", danger = true) { pendingDelete = sheet; sheetConv = null }
+            }
+        }
+    }
+
+    val edit = editConv
+    if (edit != null) {
+        AlertDialog(
+            onDismissRequest = { editConv = null },
+            shape = RoundedCornerShape(22.dp),
+            containerColor = p.surface,
+            title = { Text("Edit nama sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+            text = {
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("Nama sesi", fontSize = 14.sp, color = p.muted) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.renameConversation(edit, editName)
+                    editConv = null
+                }) { Text("Simpan", color = p.accent, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { editConv = null }) { Text("Batal", color = p.muted) } }
+        )
+    }
+
+    val info = infoConv
+    if (info != null) {
+        AlertDialog(
+            onDismissRequest = { infoConv = null },
+            shape = RoundedCornerShape(22.dp),
+            containerColor = p.surface,
+            title = { Text("Info sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+            text = {
+                Column {
+                    InfoRow("Nama", info.title)
+                    InfoRow("Provider", state.providerName(info.providerId))
+                    InfoRow("Model", info.model.ifBlank { "—" })
+                    InfoRow("Pesan", info.messages.size.toString())
+                    InfoRow("Diperbarui", formatFullDate(info.updatedAt))
+                }
+            },
+            confirmButton = { TextButton(onClick = { infoConv = null }) { Text("Tutup", color = p.accent) } }
+        )
+    }
+
     val target = pendingDelete
     if (target != null) {
         AlertDialog(
@@ -186,70 +265,73 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DrawerRow(conv: Conversation, current: Boolean, providerName: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun DrawerRow(
+    conv: Conversation,
+    current: Boolean,
+    running: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit
+) {
     val p = ai()
-    val time = remember(conv.updatedAt) { formatRelativeDate(conv.updatedAt) }
     val bg by animateColorAsState(
-        if (current) p.accentSoft else Color.Transparent,
+        if (current) p.fill else Color.Transparent,
         tween(220), label = "rowBg"
     )
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .clickable(onClick = onOpen)
-            .padding(start = 6.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(bg)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .padding(horizontal = 15.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.width(3.dp).height(34.dp)
-                .background(if (current) p.accent else Color.Transparent, RoundedCornerShape(2.dp))
+        Text(
+            conv.title, fontSize = 14.5.sp,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+            color = p.ink,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                conv.title, fontSize = 14.5.sp, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (current) p.ink else p.ink2,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                providerName + " · " + conv.model,
-                fontSize = 11.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
+        if (running) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(13.dp),
+                color = p.accent,
+                strokeWidth = 1.6.dp
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Text(time, fontSize = 10.5.sp, color = p.muted)
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.Delete, contentDescription = "Hapus", tint = p.muted.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
+        if (conv.pinned) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Rounded.PushPin, contentDescription = "Disematkan", tint = p.muted, modifier = Modifier.size(14.dp))
         }
     }
 }
 
-private fun dateGroup(ts: Long): String {
-    if (ts <= 0L) return "Sebelumnya"
-    val now = Calendar.getInstance()
-    val then = Calendar.getInstance().apply { timeInMillis = ts }
-    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return "Hari ini"
-    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    val wasYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) && yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    if (wasYesterday) return "Kemarin"
-    return SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(Date(ts))
+@Composable
+private fun SheetAction(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val p = ai()
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = if (danger) p.err else p.ink2, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(13.dp))
+        Text(label, fontSize = 14.5.sp, color = if (danger) p.err else p.ink)
+    }
 }
 
-private fun formatRelativeDate(ts: Long): String {
-    if (ts <= 0L) return ""
-    val locale = Locale("id", "ID")
-    val now = Calendar.getInstance()
-    val then = Calendar.getInstance().apply { timeInMillis = ts }
-    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return SimpleDateFormat("HH:mm", locale).format(Date(ts))
-    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    val wasYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) && yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    if (wasYesterday) return "Kemarin"
-    return SimpleDateFormat("d MMM", locale).format(Date(ts))
+@Composable
+private fun InfoRow(label: String, value: String) {
+    val p = ai()
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text(label, fontSize = 12.5.sp, color = p.muted, modifier = Modifier.width(82.dp))
+        Text(value, fontSize = 13.sp, lineHeight = 19.sp, color = p.ink, modifier = Modifier.weight(1f))
+    }
+}
+
+private fun formatFullDate(ts: Long): String {
+    if (ts <= 0L) return "—"
+    return SimpleDateFormat("d MMM yyyy, HH:mm", Locale("id", "ID")).format(Date(ts))
 }

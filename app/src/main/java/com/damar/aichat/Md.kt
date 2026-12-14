@@ -351,7 +351,7 @@ fun MdView(segment: String) {
                         modifier = Modifier.padding(top = if (b.level <= 2) 5.dp else 3.dp, bottom = 2.dp)
                     )
                 }
-                is Blk.Paragraph -> SelectionContainer {
+                is Blk.Paragraph -> Box {
                     Text(
                         mdInline(b.text, p.fill, p.ink, p.accent, refs),
                         fontSize = 15.5.sp,
@@ -373,7 +373,7 @@ fun MdView(segment: String) {
                         )
                     }
                     Spacer(Modifier.width(9.dp))
-                    SelectionContainer(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink, p.accent, refs),
                             fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink
@@ -387,7 +387,7 @@ fun MdView(segment: String) {
                         b.marker + ".", fontSize = 15.5.sp, lineHeight = 24.sp, color = p.muted,
                         modifier = Modifier.width((if (b.marker.length > 1) 26 else 22).dp)
                     )
-                    SelectionContainer(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink, p.accent, refs),
                             fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink
@@ -400,7 +400,7 @@ fun MdView(segment: String) {
                 ) {
                     Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(p.accent.copy(alpha = 0.45f)))
                     Spacer(Modifier.width(11.dp))
-                    SelectionContainer(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink2, p.accent, refs),
                             fontSize = 15.sp, lineHeight = 23.sp, color = p.ink2
