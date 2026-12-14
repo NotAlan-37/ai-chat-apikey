@@ -176,10 +176,9 @@ fun MessageItem(
             }
         }
         else -> {
-            var selKey by remember(msg.id) { mutableIntStateOf(0) }
             Column(
                 Modifier.fillMaxWidth().then(modifier).pointerInput(msg.id) {
-                    detectTapGestures(onTap = { selKey++ })
+                    detectTapGestures(onTap = { state.clearSelection() })
                 }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,7 +235,7 @@ fun MessageItem(
                         }
                     }
                 } else {
-                    key(selKey) {
+                    key(state.selectionEpoch) {
                         SelectionContainer {
                             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                                 for (piece in splitPieces(msg.content)) {

@@ -99,6 +99,10 @@ class ChatState(val store: Store) : ViewModel() {
     var runningConvId by mutableStateOf<String?>(null)
         private set
 
+    /** Dinaikkan setiap tap di luar seleksi supaya semua seleksi teks dibatalkan. */
+    var selectionEpoch by mutableStateOf(0)
+        private set
+
     private var handle: ApiHandle? = null
     private var testToken = 0
     private val main = Handler(Looper.getMainLooper())
@@ -908,6 +912,10 @@ class ChatState(val store: Store) : ViewModel() {
                 updateStatus = "Kamu sudah memakai versi terbaru (" + BuildConfig.VERSION_NAME + ")."
             }
         }
+    }
+
+    fun clearSelection() {
+        selectionEpoch++
     }
 
     /** True kalau percakapan ini masih punya proses AI yang berjalan. */
