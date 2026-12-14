@@ -124,7 +124,7 @@ object Updates {
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
     }
 
-    /** Ambil sertifikat penandatangan dari META-INF/*.RSA di dalam APK (DER). */
+    /** Ambil sertifikat penandatangan dari berkas .RSA di META-INF di dalam APK (DER). */
     fun certBytesInApk(file: File): ByteArray? = runCatching {
         java.util.zip.ZipFile(file).use { zip ->
             val entry = zip.entries().toList()
