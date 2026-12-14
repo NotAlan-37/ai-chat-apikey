@@ -64,9 +64,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.2
-          name: AI Chat v0.4.2
-          body: "AI Chat (BYOK) 0.4.2 - titik mengetik konsisten, riwayat lebih rapi, tautan bisa diketuk, widget penuh tanpa garis, slider menampilkan angka, animasi lebih halus. Update langsung di atas versi lama."
+          tag_name: v0.5.0
+          name: AI Chat v0.5.0
+          body: "AI Chat (BYOK) 0.5.0 - gambar tersimpan setelah app ditutup, strip gambar kecil dengan pratinjau, markdown lengkap (tabel, task list, spoiler, math, footnote, details), jarak chat lebih rapat, ikon baru, widget tidak berkedip dan tanpa menu titik-tiga. Update langsung di atas versi lama."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true

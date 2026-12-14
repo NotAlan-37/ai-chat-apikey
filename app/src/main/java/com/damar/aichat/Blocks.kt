@@ -218,7 +218,9 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
         }
     }
     var lastDoc by remember(piece.index) { mutableStateOf<DilDoc?>(null) }
-    val parsed = remember(piece.body) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
+    // Parse ditahan per ~48 karakter supaya widget tidak berkedip tiap token.
+    val parseKey = if (piece.closed) -2 else piece.body.length / 48
+    val parsed = remember(parseKey, piece.closed) { runCatching { DilParser.parse(piece.body) }.getOrNull() }
     if (parsed != null && parsed.roots.isNotEmpty()) lastDoc = parsed
     val doc = parsed ?: lastDoc
     val shape = RoundedCornerShape(18.dp)
@@ -250,17 +252,7 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
                 }
             }
         }
-        // menu titik tiga kecil di pojok, hanya terlihat jelas saat widget jadi
-        if (!showCode) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(CircleShape)
-                    .background(p.bg.copy(alpha = 0.72f))
-                    .clickable { menu = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Menu widget", tint = p.muted, modifier = Modifier.size(14.dp))
-            }
-        }
+
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text(if (showCode) "Kembali ke widget" else "Lihat sumber DIL", fontSize = 14.sp, color = p.ink) },

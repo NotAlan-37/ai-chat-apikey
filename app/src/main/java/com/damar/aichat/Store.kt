@@ -116,7 +116,9 @@ data class Attachment(
     val kind: String = "text",
     val text: String = "",
     val base64: String = "",
-    val bytes: Int = 0
+    val bytes: Int = 0,
+    /** Berkas gambar di penyimpanan internal supaya tetap ada setelah app ditutup. */
+    val path: String = ""
 ) {
     val isImage: Boolean get() = kind == "image"
 }
@@ -196,7 +198,18 @@ object SecretBox {
 }
 
 class Store(context: Context) {
-    private val prefs = context.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)
+    private val appCtx = context.applicationContext
+    private val prefs = appCtx.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)
+
+    /** Base64 gambar; dibaca ulang dari berkas kalau sesi sudah berganti. */
+    fun imageBase64(a: Attachment): String {
+        if (a.base64.isNotBlank()) return a.base64
+        if (a.path.isBlank()) return ""
+        return runCatching {
+            val f = java.io.File(a.path)
+            if (!f.exists()) "" else Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+        }.getOrDefault("")
+    }
 
     fun getKey(providerId: String): String =
         SecretBox.decrypt(prefs.getString("key_" + providerId, "") ?: "")
@@ -356,6 +369,28 @@ class Store(context: Context) {
         get() = prefs.getBoolean("allow_web_search", true)
         set(v) { prefs.edit().putBoolean("allow_web_search", v).apply() }
 
+    private fun parseAtts(arr: JSONArray?): List<Attachment> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<Attachment>()
+        for (k in 0 until arr.length()) {
+            val a = arr.optJSONObject(k) ?: continue
+            val name = a.optString("name", "")
+            if (name.isBlank()) continue
+            out.add(
+                Attachment(
+                    id = a.optString("id", "a" + k),
+                    name = name,
+                    mime = a.optString("mime", ""),
+                    kind = a.optString("kind", "text"),
+                    text = a.optString("text", ""),
+                    bytes = a.optInt("bytes", 0),
+                    path = a.optString("path", "")
+                )
+            )
+        }
+        return out
+    }
+
     fun loadConversations(): MutableList<Conversation> {
         val out = mutableListOf<Conversation>()
         val raw = prefs.getString("conversations", "") ?: ""
@@ -378,7 +413,8 @@ class Store(context: Context) {
                             thinkMs = m.optLong("thinkMs", 0L),
                             tokens = m.optInt("tokens", 0),
                             genMs = m.optLong("genMs", 0L),
-                            status = m.optString("status", "")
+                            status = m.optString("status", ""),
+                            atts = parseAtts(m.optJSONArray("atts"))
                         ))
                     }
                 }
@@ -417,6 +453,23 @@ class Store(context: Context) {
         }
     }
 
+    private fun attsJson(atts: List<Attachment>): JSONArray {
+        val arr = JSONArray()
+        for (a in atts) {
+            arr.put(
+                JSONObject()
+                    .put("id", a.id)
+                    .put("name", a.name)
+                    .put("mime", a.mime)
+                    .put("kind", a.kind)
+                    .put("bytes", a.bytes)
+                    .put("path", a.path)
+                    .put("text", if (a.kind == "text" && a.text.length <= 40000) a.text else "")
+            )
+        }
+        return arr
+    }
+
     private fun buildJson(list: List<Conversation>): String {
         val arr = JSONArray()
         for (c in list.take(MAX_CONVERSATIONS)) {
@@ -433,6 +486,7 @@ class Store(context: Context) {
                         .put("tokens", m.tokens)
                         .put("genMs", m.genMs)
                         .put("status", m.status)
+                        .put("atts", attsJson(m.atts))
                 )
             }
             arr.put(

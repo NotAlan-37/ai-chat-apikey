@@ -372,7 +372,7 @@ class ChatState(val store: Store) : ViewModel() {
 
     // ---------- lampiran ----------
     fun addAttachment(a: Attachment) {
-        if (attachments.size >= 6) return
+        if (attachments.size >= 8) return
         attachments.add(a)
     }
 
@@ -580,7 +580,7 @@ class ChatState(val store: Store) : ViewModel() {
         val visible = messages.dropLast(1).filter { it.role == "user" || it.role == "assistant" }
         for (m in visible) {
             if (m.content.isBlank() && m.atts.isEmpty()) continue
-            val images = if (m.role == "user") m.atts.filter { it.isImage }.map { it.mime to it.base64 } else emptyList()
+            val images = if (m.role == "user") m.atts.filter { it.isImage }.mapNotNull { a -> val d = store.imageBase64(a); if (d.isBlank()) null else a.mime to d } else emptyList()
             history.add(ChatMsg(m.role, apiText(m), images))
         }
 
