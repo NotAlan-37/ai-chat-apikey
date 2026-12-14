@@ -396,7 +396,7 @@ fun MdView(segment: String) {
                 }
                 is Blk.Quote -> Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                        .padding(start = (b.depth - 1) * 14.dp, top = 2.dp, bottom = 2.dp)
+                        .padding(start = ((b.depth - 1) * 14).dp, top = 2.dp, bottom = 2.dp)
                 ) {
                     Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(p.accent.copy(alpha = 0.45f)))
                     Spacer(Modifier.width(11.dp))
