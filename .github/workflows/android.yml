@@ -36,6 +36,11 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Replay widget streaming
+        run: |
+          gradle :app:testDebugUnitTest --no-daemon || { cat app/build/test-results/testDebugUnitTest/*.xml | head -120; exit 1; }
+          grep '<testsuite ' app/build/test-results/testDebugUnitTest/*.xml
+
       - name: Build APK
         env:
           BUILD_TYPE: ${{ inputs.build_type || 'release' }}
@@ -73,9 +78,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.6.0
-          name: AI Chat v0.6.0
-          body: "AI Chat (BYOK) 0.6.0 - update langsung dari dalam app (unduh, pasang, cek manual), AI tetap berjalan saat pindah sesi, riwayat dengan pin dan menu tekan lama, seleksi hanya di jawaban AI, revert menyertakan media, widget tidak berkedip. Paket baru project.alan.aichat: terpasang sebagai app baru."
+          tag_name: v0.6.1
+          name: AI Chat v0.6.1
+          body: "AI Chat 0.6.1 — Perbaikan kedipan saat streaming, posisi widget dan balasan saat berpindah sesi."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true
