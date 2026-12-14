@@ -88,7 +88,7 @@ class ChatState(val store: Store) : ViewModel() {
     var modelTestStatus by mutableStateOf("")
         private set
 
-    var messages by mutableStateOf<androidx.compose.runtime.snapshots.SnapshotStateList<Msg>>(mutableStateListOf())
+    var messages by mutableStateOf(mutableStateListOf<Msg>(), androidx.compose.runtime.referentialEqualityPolicy())
         private set
     val conversations = mutableStateListOf<Conversation>()
     val attachments = mutableStateListOf<Attachment>()
@@ -97,10 +97,6 @@ class ChatState(val store: Store) : ViewModel() {
     private val liveLists = mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<Msg>>()
 
     var runningConvId by mutableStateOf<String?>(null)
-        private set
-
-    /** Dinaikkan setiap tap di luar seleksi supaya semua seleksi teks dibatalkan. */
-    var selectionEpoch by mutableStateOf(0)
         private set
 
     private var handle: ApiHandle? = null
@@ -584,6 +580,8 @@ class ChatState(val store: Store) : ViewModel() {
         val activeProvider = providerId
         val runProvider = providerId
         val runModel = model
+        val endpoint = baseUrl
+        val runKey = apiKey
         val p = provider()
         val promptThink = p.reasoning == "prompt" && thinkingLevel != "auto"
         val contentBuf = StringBuilder()
@@ -619,18 +617,16 @@ class ChatState(val store: Store) : ViewModel() {
             main.post {
                 if (handle !== h) return@post
                 val idx = runList.lastIndex
-                if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = block(messages[idx])
+                if (idx >= 0 && runList[idx].role == "assistant") runList[idx] = block(runList[idx])
             }
         }
 
         fun pushUi() {
-            patch {
-                it.copy(
-                    content = stripWebMarkers(contentBuf.toString()),
-                    reasoning = reasoningBuf.toString().trim(),
-                    thinkMs = thinkMs
-                )
-            }
+            // Snapshot on the producer thread. The next token can arrive before main runs.
+            val content = stripWebMarkers(contentBuf.toString())
+            val reasoning = reasoningBuf.toString().trim()
+            val elapsed = thinkMs
+            patch { it.copy(content = content, reasoning = reasoning, thinkMs = elapsed) }
             val nowPersist = System.currentTimeMillis()
             if (nowPersist - lastPersist > 2000L) {
                 lastPersist = nowPersist
@@ -642,7 +638,7 @@ class ChatState(val store: Store) : ViewModel() {
             main.post {
                 if (handle !== h) return@post
                 val idx = runList.lastIndex
-                if (idx >= 0 && messages[idx].role == "assistant") messages[idx] = messages[idx].copy(status = text)
+                if (idx >= 0 && runList[idx].role == "assistant") runList[idx] = runList[idx].copy(status = text)
             }
         }
 
@@ -653,11 +649,11 @@ class ChatState(val store: Store) : ViewModel() {
                 runningConvId = null
                 if (convId == runConv) streaming = false
                 val idx = runList.lastIndex
-                if (idx >= 0 && messages[idx].role == "assistant") {
+                if (idx >= 0 && runList[idx].role == "assistant") {
                     if (contentBuf.isBlank() && reasoningBuf.isBlank()) {
-                        messages[idx] = Msg(role = "error", content = msg, providerId = activeProvider)
+                        runList[idx] = Msg(role = "error", content = msg, providerId = activeProvider)
                     } else {
-                        messages[idx] = messages[idx].copy(
+                        runList[idx] = runList[idx].copy(
                             content = contentBuf.toString(),
                             reasoning = reasoningBuf.toString().trim(),
                             thinkMs = thinkMs,
@@ -681,18 +677,18 @@ class ChatState(val store: Store) : ViewModel() {
                 runningConvId = null
                 if (convId == runConv) streaming = false
                 val idx = runList.lastIndex
-                if (idx >= 0 && messages[idx].role == "assistant") {
+                if (idx >= 0 && runList[idx].role == "assistant") {
                     val finalContent = stripWebMarkers(contentBuf.toString())
                     if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
                     if (finalContent.isBlank() && reasoningBuf.isBlank()) {
-                        messages[idx] = Msg(
+                        runList[idx] = Msg(
                             role = "error",
                             content = "Provider tidak mengirim jawaban. Coba lagi, atau ganti model.",
                             providerId = activeProvider
                         )
                     } else {
                         val outTokens = if (tokensUsed > 0) tokensUsed else (finalContent.length / 4)
-                        messages[idx] = messages[idx].copy(
+                        runList[idx] = runList[idx].copy(
                             content = finalContent,
                             reasoning = reasoningBuf.toString().trim(),
                             thinkMs = thinkMs,
@@ -713,7 +709,7 @@ class ChatState(val store: Store) : ViewModel() {
             thinkMs = 0L
             setStatus("")
             ApiClient.streamChat(
-                baseUrl, apiKey, model, history, temperature, thinkingLevel, p, h,
+                endpoint, runKey, runModel, history, temperature, thinkingLevel, p, h,
                 onToken = { token ->
                     rawBuf.append(token)
                     if (promptThink) {
@@ -745,9 +741,10 @@ class ChatState(val store: Store) : ViewModel() {
                         contentBuf.setLength(0)
                         reasoningBuf.setLength(0)
                         main.post {
+                            if (handle !== h) return@post
                             val idx = runList.lastIndex
-                            if (idx >= 0 && messages[idx].role == "assistant") {
-                                messages[idx] = messages[idx].copy(content = "", reasoning = "", status = "Mencari di web: " + q)
+                            if (idx >= 0 && runList[idx].role == "assistant") {
+                                runList[idx] = runList[idx].copy(content = "", reasoning = "", status = "Mencari di web: " + q)
                             }
                         }
                         Thread {
@@ -912,10 +909,6 @@ class ChatState(val store: Store) : ViewModel() {
                 updateStatus = "Kamu sudah memakai versi terbaru (" + BuildConfig.VERSION_NAME + ")."
             }
         }
-    }
-
-    fun clearSelection() {
-        selectionEpoch++
     }
 
     /** True kalau percakapan ini masih punya proses AI yang berjalan. */

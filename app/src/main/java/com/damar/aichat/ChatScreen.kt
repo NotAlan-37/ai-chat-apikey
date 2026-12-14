@@ -93,33 +93,17 @@ fun ChatScreen(state: ChatState) {
     var showModels by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var artifact by remember { mutableStateOf<Pair<Piece, String>?>(null) }
+    val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
-
-    var follow by remember { mutableStateOf(true) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            follow = false
-        } else {
-            val info = listState.layoutInfo
-            val lv = info.visibleItemsInfo.lastOrNull()
-            if (lv != null && lv.index >= state.messages.size - 1 &&
-                lv.offset + lv.size <= info.viewportEndOffset + 8
-            ) follow = true
-        }
-    }
-    LaunchedEffect(state.streaming) {
-        if (state.streaming) follow = true
-    }
-    LaunchedEffect(state.messages.size, last?.content?.length) {
-        if (follow && state.messages.isNotEmpty()) {
-            listState.scrollToItem(state.messages.size - 1, 100000)
-        }
+    // Item 0 stays at the bottom as it grows. Only jump for a new message/session.
+    LaunchedEffect(state.convId, last?.id) {
+        if (last != null) listState.scrollToItem(0)
     }
 
     Column(
         Modifier.fillMaxSize().background(p.bg).pointerInput(Unit) {
-            detectTapGestures(onTap = { state.clearSelection() })
+            detectTapGestures(onTap = { focus.clearFocus() })
         }
     ) {
         ChatHeader(
@@ -135,12 +119,12 @@ fun ChatScreen(state: ChatState) {
             } else {
                 LazyColumn(
                     state = listState,
+                    reverseLayout = true,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)
                 ) {
-                    items(state.messages, key = { it.id }) { msg ->
-                        Column(Modifier.animateItem()) {
+                    items(state.messages.asReversed(), key = { it.id }) { msg ->
                         MessageItem(
                             msg = msg,
                             state = state,
@@ -153,7 +137,6 @@ fun ChatScreen(state: ChatState) {
                             onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
                             modifier = Modifier
                         )
-                        }
                     }
                 }
             }

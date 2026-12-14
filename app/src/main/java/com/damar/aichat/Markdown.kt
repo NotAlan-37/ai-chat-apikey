@@ -176,11 +176,7 @@ fun MessageItem(
             }
         }
         else -> {
-            Column(
-                Modifier.fillMaxWidth().then(modifier).pointerInput(msg.id) {
-                    detectTapGestures(onTap = { state.clearSelection() })
-                }
-            ) {
+            Column(Modifier.fillMaxWidth().then(modifier)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(p.accentSoft),
@@ -235,10 +231,13 @@ fun MessageItem(
                         }
                     }
                 } else {
-                    key(state.selectionEpoch) {
-                        SelectionContainer {
-                            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                                for (piece in splitPieces(msg.content)) {
+                    val pieces = remember(msg.content, isStreamingLast) {
+                        displayPieces(msg.content, isStreamingLast)
+                    }
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            for (piece in pieces) {
+                                key(piece.index, piece.kind) {
                                     PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
                                 }
                             }

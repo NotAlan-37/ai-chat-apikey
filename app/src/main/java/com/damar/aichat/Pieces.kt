@@ -129,3 +129,21 @@ fun splitPieces(markdown: String): List<Piece> {
     }
     return out
 }
+
+
+// Don't flash a code card while the opening fence is arriving one character at a time.
+internal fun displayPieces(content: String, streaming: Boolean): List<Piece> {
+    if (!streaming) return splitPieces(content)
+    val tail = content.substringAfterLast('\n').trimStart()
+    val pendingHeader = tail.isNotEmpty() && ("```".startsWith(tail) || tail.startsWith("```"))
+    val pieces = splitPieces(content)
+    val last = pieces.lastOrNull() ?: return pieces
+    if (!last.closed && last.kind == PieceKind.WIDGET) {
+        // Keep DIL out of the composition until complete, even for a split closing fence.
+        return pieces.dropLast(1) + last.copy(body = "", title = "")
+    }
+    if (pendingHeader && (last.kind == PieceKind.TEXT || (!last.closed && last.body.isEmpty()))) {
+        return splitPieces(content.substringBeforeLast('\n', "").trimEnd())
+    }
+    return pieces
+}

@@ -3,8 +3,6 @@ package com.damar.aichat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -217,19 +215,15 @@ fun WidgetCard(piece: Piece, state: ChatState, msgId: String, onOpen: () -> Unit
             Toast.makeText(ctx, "Disimpan", Toast.LENGTH_SHORT).show()
         }
     }
-    var lastDoc by remember(piece.index) { mutableStateOf<DilDoc?>(null) }
-    // Jangan render DIL setengah jadi: parse hanya setelah fence ditutup.
-    val parsed = remember(piece.closed, piece.body) {
+    val doc = remember(piece.closed, piece.body) {
         if (piece.closed) runCatching { DilParser.parse(piece.body) }.getOrNull() else null
     }
-    if (parsed != null && parsed.roots.isNotEmpty()) lastDoc = parsed
-    val doc = parsed ?: lastDoc
     val shape = RoundedCornerShape(18.dp)
 
     Box(modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().clip(shape).background(p.surface)
-                .combinedClickable(onClick = { if (doc != null && doc.interactive == true) { /* klik widget tak diintersep */ } }, onLongClick = { menu = true })
+                .combinedClickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = {}, onLongClick = { menu = true })
         ) {
             when {
                 showCode -> WidgetSource(piece)
@@ -296,13 +290,13 @@ private fun WidgetSource(piece: Piece) {
 @Composable
 fun ReasoningPanel(reasoning: String, streaming: Boolean, ms: Long, modifier: Modifier = Modifier) {
     val p = ai()
-    var manual by remember(reasoning.hashCode()) { mutableStateOf<Boolean?>(null) }
+    var manual by remember { mutableStateOf<Boolean?>(null) }
     val expanded = manual ?: streaming
     val seconds = if (ms > 0) (ms / 1000).toInt() else 0
     val lines = remember(reasoning) { shortLines(reasoning) }
-    var idx by remember(reasoning) { mutableStateOf(0) }
-    LaunchedEffect(lines.size, streaming) {
-        if (lines.size <= 1) return@LaunchedEffect
+    var idx by remember { mutableStateOf(0) }
+    LaunchedEffect(lines.size, streaming, expanded) {
+        if (streaming || !expanded || lines.size <= 1) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(2400)
             idx = (idx + 1) % lines.size
@@ -332,21 +326,15 @@ fun ReasoningPanel(reasoning: String, streaming: Boolean, ms: Long, modifier: Mo
                 modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f)
             )
         }
-        AnimatedVisibility(expanded) {
+        if (expanded) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
                 Box(Modifier.width(2.dp).height(if (expanded) 0.dp else 0.dp))
                 Surface(color = p.bg2, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                    Crossfade(
-                        targetState = lines.getOrElse(idx) { "…" },
-                        animationSpec = tween(420),
-                        label = "think"
-                    ) { line ->
-                        Text(
-                            line,
-                            fontSize = 12.5.sp, lineHeight = 19.sp, color = p.ink2,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+                    Text(
+                        if (streaming) lines.lastOrNull() ?: "…" else lines.getOrElse(idx) { "…" },
+                        fontSize = 12.5.sp, lineHeight = 19.sp, color = p.ink2,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
         }
