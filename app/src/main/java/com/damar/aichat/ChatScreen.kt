@@ -131,7 +131,7 @@ fun ChatScreen(state: ChatState) {
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(state.messages, key = { it.id }) { msg ->
                         Column(Modifier.animateItem()) {
@@ -492,30 +492,36 @@ private fun Composer(state: ChatState) {
 private fun AttachPreview(att: Attachment, onRemove: () -> Unit) {
     val p = ai()
     if (att.isImage) {
-        val bmp = remember(att.id) { attachmentImage(att) }
-        Box(Modifier.size(62.dp)) {
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp,
-                    contentDescription = att.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(62.dp).clip(RoundedCornerShape(12.dp))
-                )
-            } else {
-                Box(
-                    Modifier.size(62.dp).clip(RoundedCornerShape(12.dp)).background(p.fill),
-                    contentAlignment = Alignment.Center
-                ) {
+        val bmp = remember(att.id) { attachmentThumb(att, 240) }
+        var preview by remember(att.id) { mutableStateOf(false) }
+        Box(Modifier.size(56.dp)) {
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(p.fill)
+                    .clickable { preview = true },
+                contentAlignment = Alignment.Center
+            ) {
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = att.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
                     Icon(Icons.Rounded.Image, contentDescription = null, tint = p.muted, modifier = Modifier.size(20.dp))
                 }
             }
             Box(
-                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(p.ink.copy(alpha = 0.72f))
+                Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(p.ink.copy(alpha = 0.72f))
                     .clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = Color.White, modifier = Modifier.size(12.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Hapus lampiran", tint = Color.White, modifier = Modifier.size(11.dp))
             }
+        }
+        if (preview) {
+            val full = remember(att.id) { attachmentImage(att) } ?: bmp
+            if (full != null) ImagePreviewDialog(full, att.name) { preview = false }
         }
     } else {
         Row(

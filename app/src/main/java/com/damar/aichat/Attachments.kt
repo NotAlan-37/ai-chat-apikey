@@ -50,9 +50,13 @@ object Attachments {
                         val out = ByteArrayOutputStream()
                         bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
                         val bytes = out.toByteArray()
+                        val dir = File(context.filesDir, "attach").apply { mkdirs() }
+                        val f = File(dir, "img_" + System.currentTimeMillis() + "_" + (100..999).random() + ".jpg")
+                        val saved = runCatching { f.writeBytes(bytes); f.absolutePath }.getOrDefault("")
                         att = Attachment(
                             name = name, mime = "image/jpeg", kind = "image",
-                            base64 = Base64.encodeToString(bytes, Base64.NO_WRAP), bytes = bytes.size
+                            base64 = Base64.encodeToString(bytes, Base64.NO_WRAP), bytes = bytes.size,
+                            path = saved
                         )
                     }
                 } else if (mime == "application/pdf" || name.lowercase().endsWith(".pdf")) {
@@ -94,11 +98,32 @@ object Attachments {
 }
 
 /** Bitmap kecil untuk pratinjau lampiran gambar. */
-fun attachmentImage(att: Attachment): ImageBitmap? {
-    if (!att.isImage || att.base64.isBlank()) return null
+fun attachmentThumb(att: Attachment, maxPx: Int = 320): ImageBitmap? {
+    if (!att.isImage) return null
     return runCatching {
-        val bytes = Base64.decode(att.base64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val f = if (att.path.isNotBlank()) File(att.path) else null
+        val bytes: ByteArray = if (f != null && f.exists()) f.readBytes()
+        else if (att.base64.isNotBlank()) Base64.decode(att.base64, Base64.DEFAULT)
+        else return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+    }.getOrNull()
+}
+
+fun attachmentImage(att: Attachment): ImageBitmap? {
+    if (!att.isImage) return null
+    return runCatching {
+        if (att.base64.isNotBlank()) {
+            val bytes = Base64.decode(att.base64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } else {
+            val f = File(att.path)
+            if (!f.exists()) null else BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap()
+        }
     }.getOrNull()
 }
 
