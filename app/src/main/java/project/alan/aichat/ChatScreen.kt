@@ -505,7 +505,6 @@ private fun Composer(state: ChatState) {
                 }
             }
         }
-    }
 
         if (showAttach) {
             Spacer(Modifier.height(8.dp))
