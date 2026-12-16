@@ -150,7 +150,8 @@ fun BlobCard(piece: Piece, modifier: Modifier = Modifier) {
         }
     }
     val lines = lineCount(piece.body)
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.codeBg)) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(p.codeBg).border(1.dp, p.hair.copy(alpha = 0.45f), shape)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 7.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -162,7 +163,7 @@ fun BlobCard(piece: Piece, modifier: Modifier = Modifier) {
                 )
                 Text(
                     (piece.lang.ifBlank { "teks" }).uppercase() + " · " + lines + " baris",
-                    color = p.codeMuted, fontSize = 10.sp, letterSpacing = 0.8.sp
+                    color = p.codeMuted, fontSize = 10.5.sp, letterSpacing = 0.6.sp, fontFamily = AiFonts.mono
                 )
             }
             CodeAction(R.drawable.ic_bloom_copy, "Salin kode") {
@@ -175,8 +176,8 @@ fun BlobCard(piece: Piece, modifier: Modifier = Modifier) {
         }
         SelectionContainer {
             Text(
-                piece.body, color = p.codeInk, fontSize = 12.5.sp, lineHeight = 19.sp,
-                fontFamily = FontFamily.Monospace,
+                piece.body, color = p.codeInk, fontSize = 12.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Medium,
+                fontFamily = AiFonts.mono,
                 maxLines = if (expanded) Int.MAX_VALUE else 14,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = if (expanded) 4.dp else 8.dp)
@@ -331,7 +332,7 @@ private fun WidgetSource(piece: Piece) {
         ) {
             SelectionContainer {
                 Text(
-                    piece.body, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp,
+                    piece.body, fontFamily = AiFonts.mono, fontSize = 11.5.sp,
                     lineHeight = 17.sp, color = p.codeInk
                 )
             }

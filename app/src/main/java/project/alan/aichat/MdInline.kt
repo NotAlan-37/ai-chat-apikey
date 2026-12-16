@@ -48,12 +48,12 @@ private fun htmlStyle(tag: String): SpanStyle? = when (tag) {
     "mark" -> SpanStyle(background = Color(0x33FFC400))
     "sub" -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 11.sp)
     "sup" -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 11.sp)
-    "code" -> SpanStyle(fontFamily = FontFamily.Monospace)
+    "code" -> SpanStyle(fontFamily = AiFonts.mono)
     else -> null
 }
 
 private fun AnnotatedString.Builder.kbd(text: String, codeBg: Color, ink: Color) {
-    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, color = ink, fontSize = 12.sp))
+    pushStyle(SpanStyle(fontFamily = AiFonts.mono, background = codeBg, color = ink, fontSize = 12.sp))
     append(" " + text + " ")
     pop()
 }
@@ -87,7 +87,7 @@ private fun AnnotatedString.Builder.mi(text: String, codeBg: Color, ink: Color, 
             val fence = "`".repeat(ticks)
             val end = text.indexOf(fence, i + ticks)
             if (end > i) {
-                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 13.5.sp, color = ink))
+                pushStyle(SpanStyle(fontFamily = AiFonts.mono, background = codeBg, fontSize = 13.5.sp, color = ink))
                 append(text.substring(i + ticks, end).trim())
                 pop()
                 i = end + ticks
@@ -356,7 +356,7 @@ private fun AnnotatedString.Builder.mi(text: String, codeBg: Color, ink: Color, 
         if (ch == '$' && i + 1 < n && !text[i + 1].isWhitespace()) {
             val end = text.indexOf('$', i + 1)
             if (end > i + 1 && end - i <= 120) {
-                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontStyle = FontStyle.Italic, background = codeBg, color = ink, fontSize = 13.5.sp))
+                pushStyle(SpanStyle(fontFamily = AiFonts.mono, fontStyle = FontStyle.Italic, background = codeBg, color = ink, fontSize = 13.5.sp))
                 append(text.substring(i + 1, end))
                 pop()
                 i = end + 1

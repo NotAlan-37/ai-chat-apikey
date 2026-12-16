@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -33,9 +36,11 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,8 +81,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -130,29 +138,33 @@ fun ChatScreen(state: ChatState) {
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 768.dp).fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)
                 ) {
                     items(state.messages.asReversed(), key = { it.id }) { msg ->
-                        MessageItem(
-                            msg = msg,
-                            state = state,
-                            isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
-                            showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
-                            onRegen = { state.regenerate() },
-                            onEdit = { state.startEdit(msg) },
-                            onRevert = { state.revertTo(msg) },
-                            onRegenerateAt = { state.regenerateAt(msg.id) },
-                            onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
-                            modifier = Modifier
-                        )
+                        EnteringMessage {
+                            MessageItem(
+                                msg = msg,
+                                state = state,
+                                isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
+                                showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
+                                onRegen = { state.regenerate() },
+                                onEdit = { state.startEdit(msg) },
+                                onRevert = { state.revertTo(msg) },
+                                onRegenerateAt = { state.regenerateAt(msg.id) },
+                                onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
+                                modifier = Modifier
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Composer(state = state)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Composer(state = state)
+        }
     }
 
     if (showModels) ModelPickerDialog(state = state, onDismiss = { showModels = false })
@@ -236,8 +248,10 @@ private fun SetupPromptDialog(state: ChatState) {
 private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
     val p = ai()
     Surface(color = p.bg.copy(alpha = 0.96f)) {
+      Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(58.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().height(58.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CircleIconButton(ImageVector.vectorResource(R.drawable.ic_bloom_menu), "Buka riwayat", size = 38.dp, onClick = onHistory)
@@ -262,6 +276,9 @@ private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> 
             CircleIconButton(ImageVector.vectorResource(R.drawable.ic_bloom_plus), "Chat baru", size = 38.dp, onClick = { state.newChat() })
             CircleIconButton(ImageVector.vectorResource(R.drawable.ic_settings_bloom), "Pengaturan", size = 38.dp, onClick = onSettings)
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.hair.copy(alpha = 0.7f)))
+        }
+      }
     }
 }
 
@@ -285,8 +302,12 @@ private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
             Suggestion("5 ide konten untuk\nkedai kopi", "Beri 5 ide konten media sosial untuk kedai kopi kecil.")
         )
     }
+    Box(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter
+    ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.widthIn(max = 768.dp).fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -294,11 +315,11 @@ private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
         Spacer(Modifier.height(14.dp))
         Text(
             "Halo, " + state.userNameTxt.ifBlank { "kamu" },
-            fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
-            color = titleColor, letterSpacing = (-0.8).sp, textAlign = TextAlign.Center
+            fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, fontFamily = AiFonts.display,
+            color = titleColor, letterSpacing = (-0.75).sp, textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
-        Text("Mau mulai dari mana hari ini?", fontSize = 16.5.sp, color = p.muted, textAlign = TextAlign.Center)
+        Text("Mau mulai dari mana hari ini?", fontSize = 15.sp, color = p.muted, textAlign = TextAlign.Center)
 
         if (state.provider().requiresKey && state.apiKey.isBlank()) {
             Spacer(Modifier.height(20.dp))
@@ -344,6 +365,7 @@ private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
             Spacer(Modifier.height(10.dp))
         }
     }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -357,7 +379,7 @@ private fun SuggestionCard(s: Suggestion, index: Int, modifier: Modifier = Modif
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.955f else 1f, tween(120), label = "cardPress")
-    val cardColor by animateColorAsState(if (pressed) p.accentSoft else p.fill, tween(160), label = "cardColor")
+    val cardColor by animateColorAsState(if (pressed) p.accentSoft else p.surface, tween(160), label = "cardColor")
     Box(
         modifier.heightIn(min = 108.dp).graphicsLayer {
             this.alpha = alpha
@@ -365,11 +387,12 @@ private fun SuggestionCard(s: Suggestion, index: Int, modifier: Modifier = Modif
             scaleX = scale
             scaleY = scale
         }.clip(RoundedCornerShape(18.dp)).background(cardColor)
+            .border(1.dp, p.hair, RoundedCornerShape(18.dp))
             .clickable(interactionSource = press, indication = null, onClick = onClick),
     ) {
         Column(Modifier.fillMaxWidth().heightIn(min = 108.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text(
-                s.title, fontSize = 13.8.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                s.title, fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
                 color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis
             )
             Icon(
@@ -390,7 +413,9 @@ private fun Composer(state: ChatState) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val borderColor by animateColorAsState(if (focused) p.accent.copy(alpha = 0.55f) else p.hair, tween(180), label = "composerBorder")
+    val focusEase = remember { CubicBezierEasing(0.2f, 0f, 0f, 1f) }
+    val borderColor by animateColorAsState(if (focused) p.accent else p.hair, tween(200, easing = focusEase), label = "composerBorder")
+    val haloAlpha by animateFloatAsState(if (focused) 0.16f else 0f, tween(200, easing = focusEase), label = "composerHalo")
     val canSend = state.draft.isNotBlank() || state.attachments.isNotEmpty()
     val otherRunning = state.runningConvId != null && state.runningConvId != state.convId
     var showAttach by remember { mutableStateOf(false) }
@@ -423,7 +448,7 @@ private fun Composer(state: ChatState) {
     }
 
     Column(
-        Modifier.fillMaxWidth().navigationBarsPadding()
+        Modifier.widthIn(max = 768.dp).fillMaxWidth().navigationBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
     ) {
         AnimatedVisibility(
@@ -465,11 +490,16 @@ private fun Composer(state: ChatState) {
                 )
             }
         }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(29.dp))
+                .background(p.accent.copy(alpha = haloAlpha))
+                .padding(2.5.dp)
+        ) {
         Surface(
             color = p.surface,
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(26.dp),
             border = androidx.compose.foundation.BorderStroke(if (focused) 1.5.dp else 1.dp, borderColor),
-            modifier = Modifier.fillMaxWidth().shadow(if (focused) 16.dp else if (p.dark) 0.dp else 8.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = p.accent.copy(alpha = 0.22f), spotColor = p.accent.copy(alpha = 0.22f))
+            modifier = Modifier.fillMaxWidth().shadow(if (p.dark) 0.dp else 10.dp, RoundedCornerShape(26.dp), clip = false, ambientColor = Color(0x120F172A), spotColor = Color(0x120F172A))
         ) {
             Column {
                 AnimatedVisibility(
@@ -514,13 +544,13 @@ private fun Composer(state: ChatState) {
                     if (state.draft.isEmpty()) {
                         Text(
                             if (state.streaming) "Menunggu jawaban…" else "Tanya apa saja…",
-                            fontSize = 15.5.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            fontSize = 15.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
                     BasicTextField(
                         value = state.draft,
                         onValueChange = { state.onDraft(it) },
-                        textStyle = TextStyle(color = p.ink, fontSize = 15.5.sp, lineHeight = 22.sp),
+                        textStyle = TextStyle(color = p.ink, fontSize = 15.sp, lineHeight = 22.5.sp, fontFamily = AiFonts.body),
                         cursorBrush = SolidColor(p.accent),
                         maxLines = 6,
                         interactionSource = interaction,
@@ -552,6 +582,7 @@ private fun Composer(state: ChatState) {
                 )
                 }
             }
+        }
         }
 
         // IME and tray share one slot. Their heights are never added together.
@@ -781,15 +812,7 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text("TINGKAT PENALARAN", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = p.muted)
             Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.fill).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                LevelChip("Otomatis", state.thinkingLevel == "auto", Modifier.weight(1f)) { state.setThinking("auto") }
-                LevelChip("Rendah", state.thinkingLevel == "low", Modifier.weight(1f)) { state.setThinking("low") }
-                LevelChip("Sedang", state.thinkingLevel == "medium", Modifier.weight(1f)) { state.setThinking("medium") }
-                LevelChip("Tinggi", state.thinkingLevel == "high", Modifier.weight(1f)) { state.setThinking("high") }
-            }
+            ReasoningPill(state)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { onDismiss(); state.go("settings") }) {
@@ -803,46 +826,134 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun LevelChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val p = ai()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        when {
-            selected -> p.surface
-            pressed -> p.accentSoft
-            else -> Color.Transparent
-        },
-        tween(180),
-        label = "levelBg"
-    )
-    val fg by animateColorAsState(
-        when {
-            selected -> p.accent
-            pressed -> p.ink
-            else -> p.muted
-        },
-        tween(180),
-        label = "levelFg"
-    )
-    val sc by animateFloatAsState(
-        when {
-            pressed -> 0.94f
-            selected -> 1f
-            else -> 0.96f
-        },
-        tween(160),
-        label = "levelScale"
+private fun EnteringMessage(content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(320, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+        label = "messageEnter"
     )
     Box(
-        modifier.height(36.dp).graphicsLayer { scaleX = sc; scaleY = sc }
-            .clip(RoundedCornerShape(50)).background(bg)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center
+        Modifier.fillMaxWidth().graphicsLayer {
+            alpha = progress
+            translationY = (1f - progress) * 8.dp.toPx()
+            val s = 0.985f + 0.015f * progress
+            scaleX = s
+            scaleY = s
+        }
+    ) { content() }
+}
+
+@Composable
+private fun ReasoningPill(state: ChatState) {
+    val p = ai()
+    val levels = listOf("low" to "Rendah", "medium" to "Sedang", "high" to "Tinggi")
+    val visual = when (state.thinkingLevel) {
+        "low" -> 0
+        "high" -> 2
+        else -> 1
+    }
+    val high = visual == 2
+    val slideEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val aura by animateFloatAsState(
+        targetValue = if (high) 1f else 0f,
+        animationSpec = tween(400, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+        label = "plasmaAura"
+    )
+    val pulse by rememberInfiniteTransition(label = "plasmaPulse").animateFloat(
+        initialValue = 0.82f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2000), RepeatMode.Reverse),
+        label = "plasmaPulseValue"
+    )
+    val activeText = if (high) Color(0xFF09090B) else if (p.dark) p.ink else Color(0xFF09090B)
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50))
+            .background(p.fill).clipToBounds()
     ) {
-        Text(
-            label, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = fg
-        )
+        val segW = (maxWidth - 8.dp) / 3
+        // Layer A: plasma aura behind the active pill (only visible for Tinggi).
+        Box(
+            Modifier.matchParentSize().graphicsLayer {
+                alpha = aura * pulse
+                val s = 0.94f + 0.06f * aura
+                scaleX = s
+                scaleY = s
+            }
+        ) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth * 0.37f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF2563EB),
+                                Color(0xFF3B82F6),
+                                p.plasma,
+                                p.plasmaPurple
+                            )
+                        )
+                    )
+            )
+            Box(
+                Modifier.align(Alignment.CenterStart).fillMaxHeight()
+                    .width(maxWidth * 0.36f).offset(x = maxWidth * 0.34f)
+                    .blur(7.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, Color(0x733B82F6), Color(0xFF2563EB))
+                        )
+                    )
+            )
+        }
+        // Layer B: sliding active pill inside the 4dp track padding.
+        Box(Modifier.matchParentSize().padding(4.dp)) {
+            val offsetX by animateDpAsState(
+                targetValue = segW * visual.toFloat(),
+                animationSpec = tween(350, easing = slideEase),
+                label = "pillSlide"
+            )
+            val pillShape = RoundedCornerShape(50)
+            Box(
+                Modifier.offset(x = offsetX).width(segW).fillMaxHeight()
+                    .shadow(3.dp, pillShape, clip = false, ambientColor = Color(0x140F172A), spotColor = Color(0x140F172A))
+                    .clip(pillShape)
+                    .then(
+                        if (high) {
+                            Modifier.background(
+                                Brush.linearGradient(
+                                    0f to Color.White,
+                                    0.38f to Color.White,
+                                    0.85f to p.blush,
+                                    1f to p.plasmaPink,
+                                    start = Offset.Zero,
+                                    end = Offset.Infinite
+                                )
+                            )
+                        } else {
+                            Modifier.background(if (p.dark) p.fill2 else Color.White)
+                        }
+                    )
+            )
+        }
+        Row(Modifier.matchParentSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            levels.forEachIndexed { i, (value, label) ->
+                val active = visual == i
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
+                        .clickable(interactionSource = interaction, indication = null) { state.setThinking(value) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) activeText else p.ink.copy(alpha = 0.78f)
+                    )
+                }
+            }
+        }
     }
 }

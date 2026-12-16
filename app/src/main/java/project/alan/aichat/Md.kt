@@ -353,6 +353,7 @@ fun MdView(segment: String) {
                         fontSize = size,
                         lineHeight = lh,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = AiFonts.display,
                         color = if (b.level >= 5) p.ink2 else p.ink,
                         modifier = Modifier.padding(top = if (b.level <= 2) 5.dp else 3.dp, bottom = 2.dp)
                     )
@@ -360,8 +361,8 @@ fun MdView(segment: String) {
                 is Blk.Paragraph -> Box {
                     Text(
                         mdInline(b.text, p.fill, p.ink, p.accent, refs),
-                        fontSize = 15.5.sp,
-                        lineHeight = 24.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 24.3.sp,
                         color = p.ink,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
@@ -370,7 +371,7 @@ fun MdView(segment: String) {
                     Modifier.fillMaxWidth().padding(start = (2 + b.depth * 16).dp, top = 1.dp, bottom = 1.dp)
                 ) {
                     if (b.checked == null) {
-                        Text("•", fontSize = 15.5.sp, lineHeight = 24.sp, color = p.muted)
+                        Text("•", fontSize = 15.sp, lineHeight = 24.3.sp, color = p.muted)
                     } else {
                         Text(
                             if (b.checked == true) "☑" else "☐",
@@ -382,7 +383,7 @@ fun MdView(segment: String) {
                     Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink, p.accent, refs),
-                            fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink
+                            fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
                 }
@@ -390,13 +391,13 @@ fun MdView(segment: String) {
                     Modifier.fillMaxWidth().padding(start = (2 + b.depth * 16).dp, top = 1.dp, bottom = 1.dp)
                 ) {
                     Text(
-                        b.marker + ".", fontSize = 15.5.sp, lineHeight = 24.sp, color = p.muted,
+                        b.marker + ".", fontSize = 15.sp, lineHeight = 24.3.sp, color = p.muted,
                         modifier = Modifier.width((if (b.marker.length > 1) 26 else 22).dp)
                     )
                     Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink, p.accent, refs),
-                            fontSize = 15.5.sp, lineHeight = 24.sp, color = p.ink
+                            fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
                 }
@@ -409,7 +410,7 @@ fun MdView(segment: String) {
                     Box(Modifier.weight(1f)) {
                         Text(
                             mdInline(b.text, p.fill, p.ink2, p.accent, refs),
-                            fontSize = 15.sp, lineHeight = 23.sp, color = p.ink2
+                            fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink2
                         )
                     }
                 }
@@ -424,7 +425,7 @@ fun MdView(segment: String) {
                 ) {
                     Text(
                         b.text,
-                        fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp, color = p.ink,
+                        fontFamily = AiFonts.mono, fontSize = 14.sp, lineHeight = 21.sp, color = p.ink,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(p.codeBg)
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 8.dp)

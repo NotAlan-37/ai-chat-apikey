@@ -1,5 +1,7 @@
 package project.alan.aichat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,9 +15,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,12 +35,14 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Blob "bloom" tujuh kelopak. Bentuk dihitung dari rumus polar lalu dihaluskan
- * dengan spline Catmull-Rom. Saat AI berpikir, kelopak bergerak lebih cepat
- * dan lingkaran cahaya di belakangnya menyala.
+ * Bloom 6 kelopak dengan fisika dari guide:
+ * diam 42°/s, berpikir 109.2°/s, dan melambat 500 ms ke sudut 70° saat selesai.
+ * Animasi kontinu memakai rememberInfiniteTransition supaya tetap ramah test Compose;
+ * perlambatan memakai Animatable finite sehingga tidak menahan idle.
  */
 @Composable
 fun BloomBlob(
@@ -42,57 +52,86 @@ fun BloomBlob(
     glowColor: Color = ai().accent,
     animate: Boolean = true
 ) {
-    // Animasi fase memakai rememberInfiniteTransition agar mengikuti kebijakan
-    // animasi (mis. berhenti di test) dan tidak membuat loop frame manual.
     val infinite = rememberInfiniteTransition(label = "bloom")
     val phase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (thinking) 2400 else 6200, easing = LinearEasing),
+            // 360 / 42 = 8.571 s; 360 / 109.2 = 3.297 s.
+            animation = tween(if (thinking) 3297 else 8571, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "phase"
+        label = "bloomPhase"
     )
-    val progress = if (animate) phase else 0.18f
+    val rawAngle = 70f + phase * 360f
+
+    val settle = remember { Animatable(1f) }
+    var settleFrom by remember { mutableFloatStateOf(70f) }
+    var settleArc by remember { mutableFloatStateOf(0f) }
+    var wasThinking by remember { mutableStateOf(thinking) }
+
+    LaunchedEffect(thinking) {
+        if (wasThinking && !thinking) {
+            // Arc terpendek ke 70°; kalau terlalu dekat, ambil satu putaran penuh
+            // supaya ikon tetap punya momentum sebelum berhenti.
+            val current = rawAngle
+            val delta = ((70f - current % 360f) % 360f + 360f) % 360f
+            settleFrom = current
+            settleArc = delta + if (delta < 60f) 360f else 0f
+            settle.snapTo(0f)
+            settle.animateTo(1f, tween(500, easing = EaseOutCubic))
+        } else if (thinking) {
+            settle.snapTo(1f)
+        }
+        wasThinking = thinking
+    }
+
+    val settleT = settle.value
+    val angle = when {
+        thinking -> rawAngle
+        settleT < 1f -> settleFrom + settleArc * EaseOutCubic.transform(settleT)
+        animate -> rawAngle
+        else -> 70f
+    }
     val glowStrength by animateFloatAsState(
         if (thinking && animate) 1f else 0f,
-        tween(500, easing = LinearEasing), label = "bloomGlow"
+        tween(400, easing = EaseOutCubic), label = "bloomGlow"
     )
-    val glowAlpha = glowStrength * (0.20f + 0.10f * sin(progress * 4f * PI.toFloat()))
+    val glowAlpha = glowStrength * (0.20f + 0.10f * sin(phase * 4f * PI.toFloat()))
 
     Box(modifier, contentAlignment = Alignment.Center) {
         if (glowStrength > 0f) {
             Box(
-                Modifier.matchParentSize().background(
+                Modifier.matchParentSize().clip(CircleShape).background(
                     Brush.radialGradient(
                         listOf(glowColor.copy(alpha = glowAlpha.coerceIn(0f, 1f)), Color.Transparent)
-                    ),
-                    CircleShape
+                    )
                 )
             )
         }
         Canvas(Modifier.matchParentSize()) {
-            drawPath(buildBloomPath(progress), color)
+            drawPath(buildBloomPath(angle, if (animate) phase else 0f), color)
         }
     }
 }
 
-private fun DrawScope.buildBloomPath(progress: Float): Path {
+private val EaseOutCubic = Easing { t -> 1f - (1f - t).pow(3) }
+
+private fun DrawScope.buildBloomPath(angleDeg: Float, phase: Float): Path {
     val side = min(size.width, size.height)
     val cx = size.width / 2f
     val cy = size.height / 2f
-    // Rumus prototipe: baseR 39.2, maxAmp 4.4, 7 kelopak, sudut awal 70°.
+    // Bentuk 6 kelopak; sudut 70° adalah orientasi istirahat kanonik.
     val radius = side * 0.392f
     val maxAmp = side * 0.044f
-    val breath = sin(progress * 4f * PI.toFloat()) * 0.08f
+    val breath = sin(phase * 4f * PI.toFloat()) * 0.06f
     val amp = maxAmp * max(0.18f, 0.50f + breath)
-    val phaseRad = (70f + progress * 360f - 90f) * PI.toFloat() / 180f
-    val n = 70
+    val phaseRad = (angleDeg - 90f) * PI.toFloat() / 180f
+    val n = 72
     val pts = ArrayList<Offset>(n)
     for (i in 0 until n) {
         val theta = i.toFloat() / n * 2f * PI.toFloat()
-        val r = radius + amp * cos(7f * (theta - phaseRad))
+        val r = radius + amp * cos(6f * (theta - phaseRad))
         pts.add(Offset(cx + r * cos(theta), cy + r * sin(theta)))
     }
     val path = Path()

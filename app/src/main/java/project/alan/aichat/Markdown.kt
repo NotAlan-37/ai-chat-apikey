@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -179,7 +180,7 @@ fun MessageItem(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
                     if (msg.genMs > 0 && !isStreamingLast) {
-                        Text(metricLabel(msg), fontSize = 10.5.sp, color = p.muted)
+                        Text(metricLabel(msg), fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = AiFonts.mono, color = p.muted)
                         Spacer(Modifier.width(6.dp))
                     }
                     var menu by remember { mutableStateOf(false) }
@@ -350,15 +351,16 @@ fun CodeBlock(code: String, lang: String) {
     val p = ai()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.codeBg)) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.codeBg).border(1.dp, p.hair.copy(alpha = 0.45f), shape)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 (lang.ifBlank { "kode" }).uppercase(),
-                color = p.codeMuted, fontSize = 10.5.sp, letterSpacing = 1.sp,
-                fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = p.codeMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp,
+                fontFamily = AiFonts.mono, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             CopyCodeButton {
@@ -367,8 +369,8 @@ fun CodeBlock(code: String, lang: String) {
             }
         }
         Text(
-            code, color = p.codeInk, fontSize = 12.5.sp, lineHeight = 19.sp,
-            fontFamily = FontFamily.Monospace, softWrap = false,
+            code, color = p.codeInk, fontSize = 12.sp, lineHeight = 19.5.sp, fontWeight = FontWeight.Medium,
+            fontFamily = AiFonts.mono, softWrap = false,
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
         )
     }
@@ -401,7 +403,7 @@ private fun metricLabel(msg: Msg): String {
     val secs = msg.genMs / 1000.0
     if (secs <= 0.05) return ""
     val loc = java.util.Locale.US
-    if (msg.tokens > 0) return String.format(loc, "%.0f t/s · %.1f dtk", msg.tokens / secs, secs)
+    if (msg.tokens > 0) return String.format(loc, "%.1f t/s · selesai", msg.tokens / secs)
     return String.format(loc, "%.1f dtk", secs)
 }
 
