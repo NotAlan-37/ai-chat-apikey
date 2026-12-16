@@ -138,7 +138,7 @@ fun ChatScreen(state: ChatState) {
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 768.dp).fillMaxSize(),
+                    modifier = Modifier.align(Alignment.Center).widthIn(max = 768.dp).fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)
                 ) {
@@ -873,7 +873,8 @@ private fun ReasoningPill(state: ChatState) {
         Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50))
             .background(p.fill).clipToBounds()
     ) {
-        val segW = (maxWidth - 8.dp) / 3
+        val trackWidth = maxWidth
+        val segW = (trackWidth - 8.dp) / 3
         // Layer A: plasma aura behind the active pill (only visible for Tinggi).
         Box(
             Modifier.matchParentSize().graphicsLayer {
@@ -884,7 +885,7 @@ private fun ReasoningPill(state: ChatState) {
             }
         ) {
             Box(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(maxWidth * 0.37f)
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(trackWidth * 0.37f)
                     .background(
                         Brush.verticalGradient(
                             listOf(
@@ -898,7 +899,7 @@ private fun ReasoningPill(state: ChatState) {
             )
             Box(
                 Modifier.align(Alignment.CenterStart).fillMaxHeight()
-                    .width(maxWidth * 0.36f).offset(x = maxWidth * 0.34f)
+                    .width(trackWidth * 0.36f).offset(x = trackWidth * 0.34f)
                     .blur(7.dp)
                     .background(
                         Brush.horizontalGradient(
