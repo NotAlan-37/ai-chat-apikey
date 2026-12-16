@@ -104,11 +104,13 @@ private fun isBlockStart(line: String): Boolean {
     return false
 }
 
+private val frontMatterLineRe = Regex("^[A-Za-z0-9_-]+\\s*:.*$")
+
 fun parseMd(segment: String, refs: MutableMap<String, String>): List<Blk> {
     val raw = segment.replace("\r\n", "\n").replace('\r', '\n')
     val src = raw.split("\n").toMutableList()
 
-    // Frontmatter
+    // Frontmatter hanya kalau isinya benar-benar baris metadata "kunci: nilai".
     var start = 0
     while (start < src.size && src[start].isBlank()) start++
     if (start < src.size && src[start].trim() == "---") {
@@ -118,7 +120,11 @@ fun parseMd(segment: String, refs: MutableMap<String, String>): List<Blk> {
             if (t == "---" || t == "...") { end = k; break }
         }
         if (end > start) {
-            for (k in start..end) src[k] = ""
+            val meta = (start + 1 until end).map { src[it] }.filter { it.isNotBlank() }
+            val isFrontMatter = meta.isNotEmpty() && meta.all { frontMatterLineRe.matches(it.trim()) }
+            if (isFrontMatter) {
+                for (k in start..end) src[k] = ""
+            }
         }
     }
 

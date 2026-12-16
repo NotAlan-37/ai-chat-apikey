@@ -1,10 +1,7 @@
 package project.alan.aichat
 
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -13,6 +10,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,21 +43,40 @@ fun BloomBlob(
     glowColor: Color = ai().accent,
     animate: Boolean = true
 ) {
-    val transition = rememberInfiniteTransition(label = "bloom")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (thinking) 2400 else 6200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
+    // Keep phase when activity changes: braking must not reset the petals.
+    var phase by remember { mutableStateOf(0.18f) }
+    var speed by remember { mutableStateOf(0f) }
+    LaunchedEffect(animate, thinking) {
+        val targetSpeed = if (thinking) 1f / 2.4f else 1f / 6.2f
+        val startingSpeed = speed
+        var previous = withFrameNanos { it }
+        val started = previous
+        while (animate || speed > 0f) {
+            withFrameNanos { now ->
+                val elapsed = (now - started) / 1_000_000_000f
+                val dt = (now - previous) / 1_000_000_000f
+                if (animate) {
+                    speed = targetSpeed
+                    phase = (phase + targetSpeed * dt.coerceAtMost(0.05f)) % 1f
+                } else {
+                    // Integrate linear deceleration exactly; stop after 500 ms.
+                    val from = ((previous - started) / 1_000_000_000f).coerceIn(0f, 0.5f)
+                    val to = elapsed.coerceIn(0f, 0.5f)
+                    phase = (phase + startingSpeed * ((to - from) - (to * to - from * from))) % 1f
+                    speed = startingSpeed * (1f - elapsed / 0.5f).coerceIn(0f, 1f)
+                }
+                previous = now
+            }
+        }
+    }
+    val glowStrength by animateFloatAsState(
+        if (thinking && animate) 1f else 0f,
+        tween(500, easing = LinearEasing), label = "bloomGlow"
     )
-    val progress = if (animate) phase else 0.18f
-    val glowAlpha = if (thinking) 0.20f + 0.10f * sin(progress * 4f * PI.toFloat()) else 0.08f
+    val glowAlpha = glowStrength * (0.20f + 0.10f * sin(phase * 4f * PI.toFloat()))
 
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (thinking) {
+        if (glowStrength > 0f) {
             Box(
                 Modifier.matchParentSize().background(
                     Brush.radialGradient(
@@ -66,22 +87,21 @@ fun BloomBlob(
             )
         }
         Canvas(Modifier.matchParentSize()) {
-            drawPath(buildBloomPath(progress, thinking), color)
+            drawPath(buildBloomPath(phase), color)
         }
     }
 }
 
-private fun DrawScope.buildBloomPath(progress: Float, thinking: Boolean): Path {
+private fun DrawScope.buildBloomPath(progress: Float): Path {
     val side = min(size.width, size.height)
     val cx = size.width / 2f
     val cy = size.height / 2f
     // Rumus prototipe: baseR 39.2, maxAmp 4.4, 7 kelopak, sudut awal 70°.
     val radius = side * 0.392f
     val maxAmp = side * 0.044f
-    val loops = if (thinking) 2f else 1f
     val breath = sin(progress * 4f * PI.toFloat()) * 0.08f
     val amp = maxAmp * max(0.18f, 0.50f + breath)
-    val phaseRad = (70f + progress * 360f * loops - 90f) * PI.toFloat() / 180f
+    val phaseRad = (70f + progress * 360f - 90f) * PI.toFloat() / 180f
     val n = 70
     val pts = ArrayList<Offset>(n)
     for (i in 0 until n) {
@@ -105,6 +125,6 @@ private fun DrawScope.buildBloomPath(progress: Float, thinking: Boolean): Path {
 }
 
 @Composable
-fun BloomAvatar(size: Dp = 26.dp, thinking: Boolean = false) {
-    BloomBlob(modifier = Modifier.size(size), thinking = thinking)
+fun BloomAvatar(size: Dp = 26.dp, thinking: Boolean = false, animate: Boolean = true) {
+    BloomBlob(modifier = Modifier.size(size), thinking = thinking, animate = animate)
 }

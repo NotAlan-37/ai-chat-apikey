@@ -1,6 +1,19 @@
 package project.alan.aichat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +73,10 @@ private fun typeLabel(t: String): String = TYPE_LABELS.firstOrNull { it.first ==
 @Composable
 fun ProvidersScreen(state: ChatState) {
     val p = ai()
-    BackHandler { state.go("settings") }
     var detail by remember { mutableStateOf<String?>(null) }
+    BackHandler {
+        if (detail != null) detail = null else state.go("settings")
+    }
 
     Column(Modifier.fillMaxSize().background(p.bg2)) {
         ScreenHeader(
@@ -72,9 +85,18 @@ fun ProvidersScreen(state: ChatState) {
                 if (detail != null) detail = null else state.go("settings")
             }
         )
-        val id = detail
-        if (id == null) ProviderList(state) { pid -> detail = pid; state.selectProvider(pid) }
-        else ProviderDetail(state, id)
+        AnimatedContent(
+            targetState = detail,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 8 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { -it / 12 })
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "providerPage"
+        ) { id ->
+            if (id == null) ProviderList(state) { pid -> detail = pid; state.selectProvider(pid) }
+            else ProviderDetail(state, id)
+        }
     }
 }
 
@@ -99,11 +121,18 @@ private fun ProviderList(state: ChatState, onOpen: (String) -> Unit) {
                         onClick = { onOpen(prov.id) }
                     )
                 }
+                val addInteraction = remember { MutableInteractionSource() }
+                val addPressed by addInteraction.collectIsPressedAsState()
+                val addBg by animateColorAsState(if (addPressed) p.fill else Color.Transparent, tween(140), label = "addProviderBg")
+                val addScale by rememberBloomPress(addInteraction, 0.985f)
                 Row(
-                    Modifier.fillMaxWidth().clickable { addOpen = true }.padding(horizontal = 16.dp, vertical = 15.dp),
+                    Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale }
+                        .background(addBg)
+                        .clickable(interactionSource = addInteraction, indication = null) { addOpen = true }
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                    Icon(ImageVector.vectorResource(R.drawable.ic_bloom_plus), contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(9.dp))
                     Text("Tambah provider", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
                 }
@@ -111,7 +140,7 @@ private fun ProviderList(state: ChatState, onOpen: (String) -> Unit) {
         }
         item {
             Text(
-                "Setiap provider punya API key dan daftar model sendiri. Pilih provider di sini, lalu atur model yang ingin ditampilkan di pemilih model.",
+                "Setiap provider punya API key dan daftar model sendiri. Pilih provider untuk mengatur model yang tampil di pemilih model.",
                 fontSize = 12.5.sp, lineHeight = 19.sp, color = p.muted,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -123,14 +152,22 @@ private fun ProviderList(state: ChatState, onOpen: (String) -> Unit) {
 @Composable
 private fun ProviderRow(prov: ProviderConfig, selected: Boolean, showDivider: Boolean, onClick: () -> Unit) {
     val p = ai()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rowBg by animateColorAsState(if (pressed) p.fill else Color.Transparent, tween(140), label = "providerRowBg")
+    val avatarBg by animateColorAsState(if (selected) p.accentSoft else p.fill, tween(180), label = "providerAvatarBg")
+    val scale by rememberBloomPress(interaction, 0.985f)
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(rowBg)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) p.accentSoft else p.fill),
+                    .background(avatarBg),
                 contentAlignment = Alignment.Center
             ) {
                 Text(prov.name.take(1).uppercase(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (selected) p.accent else p.muted)
@@ -144,7 +181,13 @@ private fun ProviderRow(prov: ProviderConfig, selected: Boolean, showDivider: Bo
                     fontSize = 11.5.sp, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(17.dp))
+            AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.7f),
+                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.7f)
+            ) {
+                Icon(ImageVector.vectorResource(R.drawable.ic_bloom_check), contentDescription = "Provider dipakai", tint = p.accent, modifier = Modifier.size(17.dp))
+            }
         }
         if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
     }
@@ -200,7 +243,7 @@ private fun ProviderDetail(state: ChatState, pid: String) {
             GroupCard {
                 if (prov.models.isEmpty()) {
                     Text(
-                        "Belum ada model. Tekan Muat model untuk mengambil daftar dari provider, atau tambah manual.",
+                        "Belum ada model. Tekan \"Muat model\" untuk mengambil daftar dari provider atau tambahkan model secara manual.",
                         fontSize = 13.sp, lineHeight = 19.sp, color = p.muted,
                         modifier = Modifier.padding(16.dp)
                     )
@@ -218,7 +261,7 @@ private fun ProviderDetail(state: ChatState, pid: String) {
             }
         }
         item {
-            val busy = state.fetchingModels || state.modelTestStatus.isNotBlank()
+            val busy = state.isModelBusy(pid)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { state.fetchModels(pid) },
@@ -226,7 +269,7 @@ private fun ProviderDetail(state: ChatState, pid: String) {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(ImageVector.vectorResource(R.drawable.ic_bloom_refresh), contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Muat model", fontSize = 13.sp, maxLines = 1)
                 }
@@ -243,12 +286,12 @@ private fun ProviderDetail(state: ChatState, pid: String) {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(ImageVector.vectorResource(R.drawable.ic_bloom_plus), contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Manual", fontSize = 13.sp, maxLines = 1)
+                    Text("Tambah", fontSize = 13.sp, maxLines = 1)
                 }
             }
-            val status = state.modelTestStatus
+            val status = state.modelStatusFor(pid)
             if (status.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(status, fontSize = 12.sp, color = p.accent, modifier = Modifier.padding(horizontal = 4.dp))
@@ -265,20 +308,24 @@ private fun ProviderDetail(state: ChatState, pid: String) {
 
     if (editName) TextEditDialog("Nama provider", prov.name, { editName = false }) {
         state.setProviderName(pid, it); editName = false
+        true
     }
     if (editBase) TextEditDialog("Base URL", prov.baseUrl, { editBase = false }) {
         state.setProviderBase(pid, it); editBase = false
+        true
     }
     if (editKey) TextEditDialog("API key", state.apiKey, { editKey = false }, secret = true) {
-        state.setKeyField(it); editKey = false
+        val ok = state.setKeyField(it)
+        if (ok) editKey = false
+        ok
     }
     if (typeOpen) TypeDialog(prov.apiType, { typeOpen = false }) {
         state.setProviderType(pid, it); typeOpen = false
     }
     if (addModel) TextEditDialog("Nama model", "", { addModel = false }) {
-        state.addModel(pid, it)
-        addModel = false
-        // duplikat / kosong: dialog ditutup tanpa perubahan
+        val ok = state.addModel(pid, it)
+        if (ok) addModel = false
+        ok
     }
 }
 
@@ -292,7 +339,7 @@ private fun ModelRow(
 ) {
     val p = ai()
     val status = when (model.ok) {
-        true -> "ok · " + model.ms + " ms"
+        true -> "berhasil · " + model.ms + " ms"
         false -> model.note.ifBlank { "gagal" }
         null -> "belum diuji"
     }
@@ -301,6 +348,10 @@ private fun ModelRow(
         false -> p.err
         null -> p.muted
     }
+    val removeInteraction = remember { MutableInteractionSource() }
+    val removePressed by removeInteraction.collectIsPressedAsState()
+    val removeBg by animateColorAsState(if (removePressed) p.errBg else Color.Transparent, tween(140), label = "removeModelBg")
+    val removeScale by rememberBloomPress(removeInteraction, 0.85f)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -327,8 +378,16 @@ private fun ModelRow(
                 ),
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
-            Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, contentDescription = "Hapus model", tint = p.muted.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+            Box(
+                Modifier.size(30.dp).graphicsLayer { scaleX = removeScale; scaleY = removeScale }
+                    .clip(CircleShape).background(removeBg)
+                    .clickable(interactionSource = removeInteraction, indication = null, onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_bloom_close), contentDescription = "Hapus model",
+                    tint = if (removePressed) p.err else p.muted.copy(alpha = 0.7f), modifier = Modifier.size(14.dp)
+                )
             }
         }
         if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
@@ -341,32 +400,45 @@ private fun TextEditDialog(
     initial: String,
     onDismiss: () -> Unit,
     secret: Boolean = false,
-    onSave: (String) -> Unit
+    onSave: (String) -> Boolean
 ) {
     val p = ai()
     var text by remember { mutableStateOf(initial) }
     var reveal by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(22.dp),
         containerColor = p.surface,
         title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
         text = {
-            AiTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = title,
-                singleLine = true,
-                secret = secret,
-                reveal = reveal,
-                keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
-                trailing = if (secret) {
-                    { ActionText(if (reveal) "Sembunyi" else "Lihat") { reveal = !reveal } }
-                } else null
-            )
+            Column {
+                AiTextField(
+                    value = text,
+                    onValueChange = { text = it; error = "" },
+                    placeholder = title,
+                    singleLine = true,
+                    secret = secret,
+                    reveal = reveal,
+                    keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
+                    trailing = if (secret) {
+                        { ActionText(if (reveal) "Sembunyi" else "Lihat") { reveal = !reveal } }
+                    } else null
+                )
+                if (error.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(error, fontSize = 12.sp, lineHeight = 17.sp, color = p.err)
+                }
+            }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text.trim()) }) {
+            TextButton(onClick = {
+                val ok = onSave(text.trim())
+                if (!ok) {
+                    error = if (secret) "Gagal menyimpan API key dengan aman. Coba lagi."
+                    else "Nama tidak valid atau sudah dipakai."
+                }
+            }) {
                 Text("Simpan", color = p.accent, fontWeight = FontWeight.SemiBold)
             }
         },
@@ -385,13 +457,29 @@ private fun TypeDialog(current: String, onDismiss: () -> Unit, onPick: (String) 
         text = {
             Column {
                 for ((value, label) in TYPE_LABELS) {
+                    val selected = value == current
+                    val interaction = remember(value) { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val bg by animateColorAsState(
+                        if (selected) p.accentSoft else if (pressed) p.fill else Color.Transparent,
+                        tween(160), label = "typeDialogBg"
+                    )
+                    val rowScale by rememberBloomPress(interaction, 0.98f)
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(value) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().graphicsLayer { scaleX = rowScale; scaleY = rowScale }
+                            .clip(RoundedCornerShape(12.dp)).background(bg)
+                            .clickable(interactionSource = interaction, indication = null) { onPick(value) }
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(label, fontSize = 14.5.sp, color = p.ink, modifier = Modifier.weight(1f))
-                        if (value == current) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(17.dp))
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.7f),
+                            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.7f)
+                        ) {
+                            Icon(ImageVector.vectorResource(R.drawable.ic_bloom_check), contentDescription = "Dipilih", tint = p.accent, modifier = Modifier.size(17.dp))
+                        }
                     }
                 }
             }
@@ -421,17 +509,33 @@ private fun AddProviderDialog(state: ChatState, onDismiss: () -> Unit, onAdded: 
                 Spacer(Modifier.height(6.dp))
                 Column {
                     for ((value, label) in TYPE_LABELS) {
+                        val selected = type == value
+                        val interaction = remember(value) { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val bg by animateColorAsState(
+                            if (selected) p.accentSoft else if (pressed) p.fill else Color.Transparent,
+                            tween(160), label = "addTypeBg"
+                        )
+                        val circleBg by animateColorAsState(if (selected) p.accent else p.fill, tween(160), label = "addTypeCircle")
+                        val rowScale by rememberBloomPress(interaction, 0.98f)
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .clickable { type = value }.padding(horizontal = 6.dp, vertical = 7.dp),
+                            Modifier.fillMaxWidth().graphicsLayer { scaleX = rowScale; scaleY = rowScale }
+                                .clip(RoundedCornerShape(10.dp)).background(bg)
+                                .clickable(interactionSource = interaction, indication = null) { type = value }
+                                .padding(horizontal = 6.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                Modifier.size(17.dp).clip(CircleShape)
-                                    .background(if (type == value) p.accent else p.fill),
+                                Modifier.size(17.dp).clip(CircleShape).background(circleBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (type == value) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.6f),
+                                    exit = fadeOut(tween(100)) + scaleOut(tween(100))
+                                ) {
+                                    Icon(ImageVector.vectorResource(R.drawable.ic_bloom_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                }
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(label, fontSize = 13.sp, color = p.ink)

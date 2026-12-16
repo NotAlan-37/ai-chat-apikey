@@ -31,6 +31,8 @@ class ChatState(val store: Store) : ViewModel() {
 
     var screen by mutableStateOf("chat")
         private set
+    var drawerOpen by mutableStateOf(false)
+        private set
     var providerId by mutableStateOf(store.activeProvider)
         private set
     var apiKey by mutableStateOf("")
@@ -85,7 +87,19 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var fetchingModels by mutableStateOf(false)
         private set
-    var modelTestStatus by mutableStateOf("")
+    var fetchingModelsFor by mutableStateOf<String?>(null)
+        private set
+    var testingModelsFor by mutableStateOf<String?>(null)
+        private set
+    var updateReadyVersion by mutableStateOf(store.updateVersion)
+        private set
+
+    /** Status hasil muat/uji model per provider supaya tidak tercampur antar provider. */
+    private val modelStatusByProvider = mutableStateMapOf<String, String>()
+    private val singleTestCounts = mutableStateMapOf<String, Int>()
+
+    /** Naik saat semua data dihapus; callback async dari generasi lama diabaikan. */
+    var epoch: Int = 0
         private set
 
     var messages by mutableStateOf(mutableStateListOf<Msg>(), androidx.compose.runtime.referentialEqualityPolicy())
@@ -117,6 +131,27 @@ class ChatState(val store: Store) : ViewModel() {
 
     fun providerName(id: String): String = Providers.byId(id).name
 
+    private val modelHealthVersions = mutableMapOf<String, Int>()
+
+    fun modelWorking(pid: String, name: String): Boolean {
+        val p = Providers.list.firstOrNull { it.id == pid } ?: return false
+        return p.enabled && p.baseUrl.isNotBlank() &&
+            (!p.requiresKey || (if (pid == providerId) apiKey else store.getKey(pid)).isNotBlank()) &&
+            p.models.firstOrNull { it.name == name }?.ok == true
+    }
+
+    private fun healthVersion(pid: String): Int = modelHealthVersions[pid] ?: 0
+
+    private fun healthCurrent(p: ProviderConfig, version: Int): Boolean =
+        Providers.list.firstOrNull { it.id == p.id } === p && healthVersion(p.id) == version
+
+    private fun invalidateModelHealth(pid: String) {
+        modelHealthVersions[pid] = healthVersion(pid) + 1
+        val p = Providers.list.firstOrNull { it.id == pid } ?: return
+        for (i in p.models.indices) p.models[i] = p.models[i].copy(ok = null, ms = 0L, note = "")
+        saveProviders()
+    }
+
     fun isConfigured(): Boolean {
         val p = provider()
         return p.baseUrl.isNotBlank() && model.isNotBlank() && (!p.requiresKey || apiKey.isNotBlank())
@@ -133,9 +168,19 @@ class ChatState(val store: Store) : ViewModel() {
 
     // ---------- navigasi ----------
     fun go(target: String) {
+        if (target == "history") {
+            showKeyDialog = false
+            screen = "chat"
+            drawerOpen = true
+            return
+        }
         if (target == "chat") showKeyDialog = false
+        drawerOpen = false
         screen = target
     }
+
+    fun openDrawer() { drawerOpen = true }
+    fun closeDrawer() { drawerOpen = false }
 
     fun dismissKeyDialog() { showKeyDialog = false }
 
@@ -162,12 +207,16 @@ class ChatState(val store: Store) : ViewModel() {
         store.setModel(pid, m)
     }
 
-    fun setKeyField(v: String) {
+    /** Simpan API key; false kalau enkripsi gagal (nilai lama tidak diubah). */
+    fun setKeyField(v: String): Boolean {
+        if (!store.setKey(providerId, v)) return false
+        if (v != apiKey) invalidateModelHealth(providerId)
         apiKey = v
-        store.setKey(providerId, v)
+        return true
     }
 
     fun setBaseField(v: String) {
+        if (v != baseUrl) invalidateModelHealth(providerId)
         baseUrl = v
         store.setBase(providerId, v)
     }
@@ -186,17 +235,20 @@ class ChatState(val store: Store) : ViewModel() {
     }
 
     fun setProviderBase(id: String, url: String) {
+        if (Providers.byId(id).baseUrl != url.trim()) invalidateModelHealth(id)
         Providers.byId(id).baseUrl = url.trim()
         if (id == providerId) baseUrl = url.trim()
         saveProviders()
     }
 
     fun setProviderType(id: String, type: String) {
+        if (Providers.byId(id).apiType != type) invalidateModelHealth(id)
         Providers.byId(id).apiType = type
         saveProviders()
     }
 
     fun setProviderRequiresKey(id: String, v: Boolean) {
+        if (Providers.byId(id).requiresKey != v) invalidateModelHealth(id)
         Providers.byId(id).requiresKey = v
         saveProviders()
     }
@@ -244,20 +296,31 @@ class ChatState(val store: Store) : ViewModel() {
         saveProviders()
     }
 
+    fun modelStatusFor(pid: String): String = modelStatusByProvider[pid] ?: ""
+
+    /** Sibuk kalau ada muat model / uji semua yang berjalan, atau uji satu model di provider ini. */
+    fun isModelBusy(pid: String): Boolean =
+        fetchingModels || testingModelsFor != null || (singleTestCounts[pid] ?: 0) > 0
+
     fun fetchModels(pid: String) {
-        if (fetchingModels) return
+        if (fetchingModels || testingModelsFor != null) return
+        if ((singleTestCounts[pid] ?: 0) > 0) return
+        val myEpoch = epoch
         fetchingModels = true
-        modelTestStatus = "Memuat model…"
+        fetchingModelsFor = pid
+        modelStatusByProvider[pid] = "Memuat model…"
         val p = Providers.byId(pid)
         val key = store.getKey(p.id)
         ApiClient.listModels(p, key) { names, err ->
             main.post {
+                if (myEpoch != epoch) return@post
                 fetchingModels = false
+                fetchingModelsFor = null
                 if (err != null) {
-                    modelTestStatus = err
+                    modelStatusByProvider[pid] = err
                 } else {
                     for (n in names) p.addModel(n)
-                    modelTestStatus = names.size.toString() + " model ditemukan"
+                    modelStatusByProvider[pid] = names.size.toString() + " model ditemukan"
                     saveProviders()
                     if (pid == providerId && model.isBlank()) {
                         model = p.visibleModels().firstOrNull()?.name ?: ""
@@ -271,35 +334,57 @@ class ChatState(val store: Store) : ViewModel() {
 
     fun testModel(pid: String, name: String) {
         val p = Providers.byId(pid)
+        val version = healthVersion(pid)
         val key = store.getKey(p.id)
+        val myEpoch = epoch
+        singleTestCounts[pid] = (singleTestCounts[pid] ?: 0) + 1
         p.setModelStatus(name, null, 0L, "menguji")
         ApiClient.testModel(p, key, name) { ok, ms, note ->
             main.post {
-                Providers.byId(pid).setModelStatus(name, ok, ms, note)
+                val left = ((singleTestCounts[pid] ?: 1) - 1).coerceAtLeast(0)
+                if (left == 0) singleTestCounts.remove(pid) else singleTestCounts[pid] = left
+                if (myEpoch != epoch) return@post
+                if (!healthCurrent(p, version)) return@post
+                p.setModelStatus(name, ok, ms, note)
                 saveProviders()
             }
         }
     }
 
     fun testAllModels(pid: String) {
+        if (testingModelsFor != null || fetchingModels) return
+        if ((singleTestCounts[pid] ?: 0) > 0) return
         val p = Providers.byId(pid)
+        val version = healthVersion(pid)
         if (p.models.isEmpty()) return
-        modelTestStatus = "Menguji model…"
+        val myEpoch = epoch
+        testingModelsFor = pid
+        modelStatusByProvider[pid] = "Menguji model…"
         val key = store.getKey(p.id)
         val names = p.models.map { it.name }
+        val total = names.size
         val done = java.util.concurrent.atomic.AtomicInteger(0)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
         for (n in names) {
             pool.execute {
-                ApiClient.testModel(p, key, n) { ok, ms, note ->
-                    main.post {
-                        Providers.byId(pid).setModelStatus(n, ok, ms, note)
-                        val d = done.incrementAndGet()
-                        modelTestStatus = "Menguji " + d + "/" + names.size
-                        if (d >= names.size) {
-                            modelTestStatus = names.size.toString() + " model diuji"
+                // Blocking di dalam pool: maksimal 3 permintaan uji berjalan bersamaan.
+                val r = runCatching { ApiClient.testModelBlocking(p, key, n) }
+                    .getOrElse { Triple(false, 0L, it.message ?: "gagal") }
+                main.post {
+                    if (myEpoch != epoch) return@post
+                    val current = healthCurrent(p, version)
+                    if (current) p.setModelStatus(n, r.first, r.second, r.third)
+                    val d = done.incrementAndGet()
+                    if (d >= total) {
+                        if (testingModelsFor == pid) testingModelsFor = null
+                        if (current) {
+                            modelStatusByProvider[pid] = total.toString() + " model diuji"
                             saveProviders()
+                        } else {
+                            modelStatusByProvider.remove(pid)
                         }
+                    } else if (current) {
+                        modelStatusByProvider[pid] = "Menguji " + d + "/" + total
                     }
                 }
             }
@@ -378,27 +463,53 @@ class ChatState(val store: Store) : ViewModel() {
         testStatus = ""
         val p = provider()
         val token = ++testToken
+        val testedModel = model
+        val version = healthVersion(p.id)
         ApiClient.testConnection(baseUrl, apiKey, model, p.anthropic) { result, ok ->
             main.post {
                 if (token != testToken) return@post
                 testing = false
                 testStatus = result
                 testOk = ok
+                if (healthCurrent(p, version)) {
+                    p.setModelStatus(testedModel, ok, note = result)
+                    saveProviders()
+                }
             }
         }
     }
 
     // ---------- lampiran ----------
-    fun addAttachment(a: Attachment) {
-        if (attachments.size >= 8) return
+    fun addAttachment(a: Attachment, fromEpoch: Int = epoch) {
+        if (fromEpoch != epoch || attachments.size >= 8) {
+            // Hasil muat tertunda setelah wipe / saat penuh: jangan biarkan berkasnya yatim.
+            if (a.path.isNotBlank()) pruneUnusedImages()
+            return
+        }
         attachments.add(a)
     }
 
     fun removeAttachment(id: String) {
         attachments.removeAll { it.id == id }
+        pruneUnusedImages()
     }
 
     fun clearAttachments() { attachments.clear() }
+
+    private fun referencedAttachmentPaths(): Set<String> {
+        val out = mutableSetOf<String>()
+        fun collect(msgs: List<Msg>) {
+            for (m in msgs) for (a in m.atts) if (a.path.isNotBlank()) out.add(a.path)
+        }
+        for (c in conversations) collect(c.messages)
+        for (l in liveLists.values) collect(l)
+        collect(attachments)
+        return out
+    }
+
+    private fun pruneUnusedImages() {
+        store.pruneAttachmentFiles(referencedAttachmentPaths())
+    }
 
     // ---------- state widget ----------
     fun dilVars(key: String, doc: DilDoc): SnapshotStateMap<String, DilVal> {
@@ -464,6 +575,7 @@ class ChatState(val store: Store) : ViewModel() {
         attachments.addAll(msg.atts)
         editId = null
         saveCurrent()
+        pruneUnusedImages()
     }
 
     fun regenerateAt(index: Int) {
@@ -514,8 +626,9 @@ class ChatState(val store: Store) : ViewModel() {
         text.replace(Regex("@@web[^@\n]{0,180}@@"), "").replace(Regex("\n{3,}"), "\n\n").trim()
 
     private fun buildSystem(): String {
+        val noNet = if (allowWebSearch) "" else ", atau internet"
         val sb = StringBuilder(
-            "Kamu TIDAK punya akses ke berkas, folder, kamera, atau internet di perangkat pengguna. " +
+            "Kamu TIDAK punya akses ke berkas, folder, kamera$noNet di perangkat pengguna. " +
                 "Jangan pernah mengaku bisa membuka atau membaca folder perangkat; " +
                 "pengguna hanya bisa melampirkan berkas lewat tombol +.\n\n"
         )
@@ -583,6 +696,7 @@ class ChatState(val store: Store) : ViewModel() {
         val endpoint = baseUrl
         val runKey = apiKey
         val p = provider()
+        val runHealthVersion = healthVersion(runProvider)
         val promptThink = p.reasoning == "prompt" && thinkingLevel != "auto"
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
@@ -602,6 +716,8 @@ class ChatState(val store: Store) : ViewModel() {
         streaming = true
         val h = ApiHandle()
         handle = h
+        // Simpan pesan pengguna lebih awal supaya percakapan langsung ada di riwayat.
+        persistRun(runConv, runList, runProvider, runModel)
 
         val history = mutableListOf<ChatMsg>()
         val sys = buildSystem()
@@ -642,9 +758,16 @@ class ChatState(val store: Store) : ViewModel() {
             }
         }
 
+        fun recordModelHealth(ok: Boolean) {
+            if (!healthCurrent(p, runHealthVersion)) return
+            p.setModelStatus(runModel, ok, note = if (ok) "Berhasil menjawab" else "Gagal menjawab")
+            saveProviders()
+        }
+
         fun fail(msg: String) {
             main.post {
                 if (handle !== h) return@post
+                recordModelHealth(false)
                 handle = null
                 runningConvId = null
                 if (convId == runConv) streaming = false
@@ -654,7 +777,7 @@ class ChatState(val store: Store) : ViewModel() {
                         runList[idx] = Msg(role = "error", content = msg, providerId = activeProvider)
                     } else {
                         runList[idx] = runList[idx].copy(
-                            content = contentBuf.toString(),
+                            content = stripWebMarkers(contentBuf.toString()),
                             reasoning = reasoningBuf.toString().trim(),
                             thinkMs = thinkMs,
                             tokens = if (tokensUsed > 0) tokensUsed else (contentBuf.length / 4),
@@ -679,6 +802,7 @@ class ChatState(val store: Store) : ViewModel() {
                 val idx = runList.lastIndex
                 if (idx >= 0 && runList[idx].role == "assistant") {
                     val finalContent = stripWebMarkers(contentBuf.toString())
+                    recordModelHealth(finalContent.isNotBlank() || reasoningBuf.isNotBlank())
                     if (thinkMs == 0L && reasoningBuf.isNotEmpty()) thinkMs = System.currentTimeMillis() - startedAt
                     if (finalContent.isBlank() && reasoningBuf.isBlank()) {
                         runList[idx] = Msg(
@@ -787,7 +911,12 @@ class ChatState(val store: Store) : ViewModel() {
 
     private fun persistRun(id: String, src: List<Msg>, prov: String, mod: String) {
         val snapshot = src.filter { it.role != "error" && (it.content.isNotBlank() || it.reasoning.isNotBlank()) }
-        if (snapshot.isEmpty()) return
+        if (snapshot.isEmpty()) {
+            // Percakapan kosong (mis. revert pesan pertama) harus ikut terhapus dari penyimpanan.
+            val removed = conversations.removeAll { it.id == id }
+            if (removed) store.saveConversations(conversations)
+            return
+        }
         val firstUser = snapshot.firstOrNull { it.role == "user" }?.content ?: "Chat baru"
         val title = firstUser.replace("\n", " ").take(46)
         val now = System.currentTimeMillis()
@@ -825,9 +954,12 @@ class ChatState(val store: Store) : ViewModel() {
         convId = null
         messages = mutableStateListOf()
         streaming = false
+        editId = null
         attachments.clear()
+        pruneUnusedImages()
         widgetVars.clear()
         draft = ""
+        drawerOpen = false
         screen = "chat"
     }
 
@@ -841,10 +973,20 @@ class ChatState(val store: Store) : ViewModel() {
         reloadProviderFields()
         if (c.model.isNotBlank()) model = c.model
         streaming = runningConvId == c.id
+        editId = null
         attachments.clear()
+        pruneUnusedImages()
         widgetVars.clear()
         draft = ""
+        drawerOpen = false
         screen = "chat"
+    }
+
+    /** Buka percakapan yang sedang dijawab AI (dipakai banner di composer). */
+    fun openRunningConversation() {
+        val id = runningConvId ?: return
+        val c = conversations.firstOrNull { it.id == id } ?: return
+        openConversation(c)
     }
 
     fun togglePin(c: Conversation) {
@@ -872,6 +1014,29 @@ class ChatState(val store: Store) : ViewModel() {
 
     fun downloadedUpdateVersion(): String = store.updateVersion
 
+    /** Sinkronkan status unduhan dari penyimpanan; buang kalau APK hilang atau versi sudah usang. */
+    fun refreshUpdateState() {
+        val ready = store.updateVersion
+        if (ready.isNotBlank() && (!store.updateApkExists() || !Updates.isNewer(ready, BuildConfig.VERSION_NAME))) {
+            store.clearDownloadedUpdate()
+            updateReadyVersion = ""
+        } else {
+            updateReadyVersion = ready
+        }
+    }
+
+    /** Tampilkan dialog pasang untuk pembaruan yang sudah terunduh (mis. dari notifikasi). */
+    fun showReadyUpdate() {
+        refreshUpdateState()
+        val ready = updateReadyVersion
+        if (ready.isBlank()) return
+        val cur = updateRelease
+        if (cur == null || cur.version != ready) {
+            updateRelease = UpdateRelease(ready, "", store.updateNotes)
+            updateStatus = ""
+        }
+    }
+
     fun dismissUpdate() {
         updateRelease = null
         updateStatus = ""
@@ -880,12 +1045,7 @@ class ChatState(val store: Store) : ViewModel() {
     fun startupUpdateCheck(context: Context) {
         if (startupChecked) return
         startupChecked = true
-        val ready = store.updateVersion
-        if (ready.isNotBlank() && !Updates.isNewer(ready, BuildConfig.VERSION_NAME)) {
-            Updates.clearDownload(context)
-            store.updateVersion = ""
-            store.updateNotes = ""
-        }
+        refreshUpdateState()
         if (updateAuto) checkUpdate(context, false)
     }
 
@@ -903,6 +1063,7 @@ class ChatState(val store: Store) : ViewModel() {
                 if (manual) updateStatus = "Rilis belum tersedia."
                 return@latest
             }
+            refreshUpdateState()
             if (Updates.isNewer(rel.version, BuildConfig.VERSION_NAME)) {
                 updateRelease = rel
             } else if (manual) {
@@ -926,11 +1087,20 @@ class ChatState(val store: Store) : ViewModel() {
         if (convId == c.id) {
             convId = null
             messages = mutableStateListOf()
+            streaming = false
+            testing = false
+            testStatus = ""
+            editId = null
+            draft = ""
+            attachments.clear()
         }
         store.saveConversations(conversations)
+        pruneUnusedImages()
     }
 
     fun wipe() {
+        epoch += 1
+        testToken += 1
         handle?.cancel()
         handle = null
         runningConvId = null
@@ -938,12 +1108,23 @@ class ChatState(val store: Store) : ViewModel() {
         streaming = false
         testing = false
         testStatus = ""
+        fetchingModels = false
+        fetchingModelsFor = null
+        testingModelsFor = null
+        singleTestCounts.clear()
+        modelStatusByProvider.clear()
         conversations.clear()
         messages = mutableStateListOf()
         attachments.clear()
         widgetVars.clear()
         convId = null
+        editId = null
         draft = ""
+        drawerOpen = false
+        updateRelease = null
+        updateStatus = ""
+        updateChecking = false
+        updateReadyVersion = ""
         store.wipeAll()
         Providers.replaceAll(store.loadProviders())
         providerId = Providers.list.first().id
@@ -952,11 +1133,15 @@ class ChatState(val store: Store) : ViewModel() {
         systemPrompt = Providers.DEFAULT_SYSTEM_PROMPT
         userNameTxt = Providers.DEFAULT_USER_NAME
         streamingOn = true
-        thinkingLevel = "low"
+        thinkingLevel = store.thinking
         showReasoning = true
         allowBlob = true
         allowHtml = true
         allowWidget = true
+        allowWebSearch = store.allowWebSearch
+        autoTest = store.autoTestModels
+        updateAuto = store.updateCheck
+        setupPromptDismissed = store.setupPromptDismissed
         themeMode = store.themeMode
         reloadProviderFields()
         screen = "chat"

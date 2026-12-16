@@ -169,17 +169,14 @@ object SecretBox {
         return gen.generateKey()
     }
 
+    /** Melempar exception kalau enkripsi gagal; pemanggil tidak boleh menyimpan plaintext. */
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
-        return try {
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.ENCRYPT_MODE, key())
-            val enc = c.doFinal(plain.toByteArray(Charsets.UTF_8))
-            PREFIX + Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" +
-                Base64.encodeToString(enc, Base64.NO_WRAP)
-        } catch (e: Exception) {
-            LEGACY_PLAIN + plain
-        }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key())
+        val enc = c.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return PREFIX + Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(enc, Base64.NO_WRAP)
     }
 
     fun decrypt(stored: String): String {
@@ -216,8 +213,15 @@ class Store(context: Context) {
     fun getKey(providerId: String): String =
         SecretBox.decrypt(prefs.getString("key_" + providerId, "") ?: "")
 
-    fun setKey(providerId: String, value: String) {
-        prefs.edit().putString("key_" + providerId, SecretBox.encrypt(value.trim())).apply()
+    /** Simpan API key terenkripsi. Mengembalikan false tanpa mengubah nilai lama kalau enkripsi gagal. */
+    fun setKey(providerId: String, value: String): Boolean {
+        return try {
+            val enc = SecretBox.encrypt(value.trim())
+            prefs.edit().putString("key_" + providerId, enc).apply()
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     fun getBase(providerId: String, def: String): String =
@@ -333,6 +337,14 @@ class Store(context: Context) {
         get() = prefs.getString("update_notes", "") ?: ""
         set(v) { prefs.edit().putString("update_notes", v).apply() }
 
+    fun updateApkExists(): Boolean = Updates.apkFile(appCtx).exists()
+
+    fun clearDownloadedUpdate() {
+        Updates.clearDownload(appCtx)
+        updateVersion = ""
+        updateNotes = ""
+    }
+
     var temperature: Float
         get() = prefs.getFloat("temperature", 0.7f).coerceIn(0f, 2f)
         set(v) { prefs.edit().putFloat("temperature", v.coerceIn(0f, 2f)).apply() }
@@ -355,13 +367,15 @@ class Store(context: Context) {
         set(v) { prefs.edit().putString("theme_mode", v).apply() }
 
     /** "auto" | "low" | "medium" | "high" */
-    /** "low" | "medium" | "high" */
     var thinking: String
         get() {
             val v = prefs.getString("thinking", "low") ?: "low"
-            return if (v == "auto") "low" else v
+            return if (v == "auto" || v == "low" || v == "medium" || v == "high") v else "low"
         }
-        set(v) { prefs.edit().putString("thinking", if (v == "auto") "low" else v).apply() }
+        set(v) {
+            val level = if (v == "auto" || v == "low" || v == "medium" || v == "high") v else "low"
+            prefs.edit().putString("thinking", level).apply()
+        }
 
     var showReasoning: Boolean
         get() = prefs.getBoolean("show_reasoning", true)
@@ -454,18 +468,22 @@ class Store(context: Context) {
     private val saver = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread(r, "aichat-save").apply { isDaemon = true }
     }
-    private val pendingSave = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private class SaveJob(val gen: Long, val payload: String)
+    private val pendingSave = java.util.concurrent.atomic.AtomicReference<SaveJob?>(null)
+    private val saveGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     /**
      * Serialisasi + tulis riwayat di luar main thread. Kalau ada beberapa
      * penyimpanan beruntun, hanya yang terbaru yang benar-benar ditulis.
+     * Simpanan dari generasi lama (sebelum wipe) diabaikan.
      */
     fun saveConversations(list: List<Conversation>) {
-        val payload = buildJson(list)
-        pendingSave.set(payload)
+        val job = SaveJob(saveGeneration.get(), buildJson(list))
+        pendingSave.set(job)
         saver.execute {
             val latest = pendingSave.getAndSet(null) ?: return@execute
-            try { prefs.edit().putString("conversations", latest).apply() } catch (e: Exception) { }
+            if (latest.gen != saveGeneration.get()) return@execute
+            try { prefs.edit().putString("conversations", latest.payload).apply() } catch (e: Exception) { }
         }
     }
 
@@ -480,7 +498,7 @@ class Store(context: Context) {
                     .put("kind", a.kind)
                     .put("bytes", a.bytes)
                     .put("path", a.path)
-                    .put("text", if (a.kind == "text" && a.text.length <= 40000) a.text else "")
+                    .put("text", if (a.kind == "text") a.text else "")
             )
         }
         return arr
@@ -523,14 +541,32 @@ class Store(context: Context) {
     /** Tunggu penyimpanan yang masih berjalan selesai (dipakai sebelum wipe). */
     fun flushSaves() {
         val latest = pendingSave.getAndSet(null)
-        if (latest != null) {
-            try { prefs.edit().putString("conversations", latest).apply() } catch (e: Exception) { }
+        if (latest != null && latest.gen == saveGeneration.get()) {
+            try { prefs.edit().putString("conversations", latest.payload).apply() } catch (e: Exception) { }
         }
         try { saver.submit { }.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { }
     }
+
+    /** Hapus berkas gambar lampiran yang tidak lagi dirujuk percakapan mana pun. */
+    fun pruneAttachmentFiles(referenced: Set<String>) {
+        val dir = java.io.File(appCtx.filesDir, "attach")
+        val files = dir.listFiles() ?: return
+        for (f in files) {
+            if (!f.isFile || !f.name.startsWith("img_")) continue
+            val abs = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+            val stillUsed = referenced.any { ref ->
+                ref.isNotBlank() && (ref == f.absolutePath || runCatching { java.io.File(ref).canonicalPath }.getOrNull() == abs)
+            }
+            if (!stillUsed) runCatching { f.delete() }
+        }
+    }
+
     fun wipeAll() {
+        // Naikkan generasi dulu supaya simpanan lama yang masih antre tidak menulis ulang data.
+        saveGeneration.incrementAndGet()
         flushSaves()
         prefs.edit().clear().apply()
+        pruneAttachmentFiles(emptySet())
     }
 
     companion object {

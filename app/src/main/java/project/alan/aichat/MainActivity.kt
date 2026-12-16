@@ -1,18 +1,27 @@
 package project.alan.aichat
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -20,16 +29,34 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    private var resumeTick by mutableStateOf(0)
+    private var openUpdateTick by mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val store = Store(applicationContext)
-        setContent { AiApp(store) }
+        if (wantsOpenUpdate(intent)) openUpdateTick += 1
+        setContent { AiApp(store, resumeTick, openUpdateTick) }
     }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick += 1
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (wantsOpenUpdate(intent)) openUpdateTick += 1
+    }
+
+    private fun wantsOpenUpdate(intent: Intent?): Boolean =
+        intent?.getBooleanExtra(UpdateService.EXTRA_OPEN_UPDATE, false) == true
 }
 
 @Composable
-fun AiApp(store: Store) {
+fun AiApp(store: Store, resumeTick: Int = 0, openUpdateTick: Int = 0) {
     val vm: ChatState = viewModel(factory = ChatStateFactory(store))
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -45,6 +72,29 @@ fun AiApp(store: Store) {
         }
         vm.startupUpdateCheck(context)
     }
+    // Sinkronkan status unduhan pembaruan saat app kembali ke depan.
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0) vm.refreshUpdateState()
+    }
+    // Notifikasi "siap dipasang" atau intent pembaruan langsung membuka dialog pasang.
+    LaunchedEffect(openUpdateTick) {
+        if (openUpdateTick > 0) vm.showReadyUpdate()
+    }
+    // Saat unduhan selesai ketika app sedang terbuka, dialog pasang langsung muncul.
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, intent: Intent?) {
+                if (intent?.action == UpdateService.ACTION_DOWNLOADED) vm.showReadyUpdate()
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            android.content.IntentFilter(UpdateService.ACTION_DOWNLOADED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
     val systemDark = isSystemInDarkTheme()
     val dark = when (vm.themeMode) {
         "light" -> false
@@ -54,10 +104,20 @@ fun AiApp(store: Store) {
     AiTheme(dark = dark) {
         SyncSystemBars(dark)
         UpdatePrompt(vm)
-        when (vm.screen) {
-            "settings" -> SettingsScreen(vm)
-            "providers" -> ProvidersScreen(vm)
-            else -> ChatScreen(vm)
+        AnimatedContent(
+            targetState = vm.screen,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 12 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { -it / 18 })
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "screen"
+        ) { screen ->
+            when (screen) {
+                "settings" -> SettingsScreen(vm)
+                "providers" -> ProvidersScreen(vm)
+                else -> ChatScreen(vm)
+            }
         }
     }
 }

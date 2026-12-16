@@ -2,8 +2,19 @@ package project.alan.aichat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -41,7 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,13 +95,13 @@ fun SettingsScreen(state: ChatState) {
                     NavRow(
                         "API key & model",
                         subtitle = prov.name + " · " + state.model.ifBlank { "belum dipilih" },
-                        value = if (keyFilled) "Siap" else "Perlu key",
+                        value = if (keyFilled) "Siap" else "Perlu API key",
                         showDivider = true,
                         onClick = { state.go("providers") }
                     )
                     SwitchRow(
-                        "Otomatis uji semua model",
-                        subtitle = "Setelah provider disimpan, model diuji satu per satu",
+                        "Uji semua model otomatis",
+                        subtitle = "Setelah pengaturan provider disimpan, model diuji satu per satu.",
                         checked = state.autoTest,
                         onCheckedChange = { state.applyAutoTest(it) }
                     )
@@ -136,7 +147,7 @@ fun SettingsScreen(state: ChatState) {
                     }
                     HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
                     NavRow(
-                        "System prompt",
+                        "Prompt sistem",
                         value = if (state.systemPrompt.isBlank()) "Default" else state.systemPrompt.replace("\n", " "),
                         showChevron = true,
                         onClick = { edit = EditTarget.PROMPT }
@@ -195,23 +206,23 @@ fun SettingsScreen(state: ChatState) {
                 SectionLabel("Pembaruan")
                 GroupCard {
                     SwitchRow(
-                        "Periksa update otomatis",
-                        "Cek rilis terbaru saat app dibuka",
+                        "Periksa pembaruan otomatis",
+                        "Periksa rilis terbaru saat aplikasi dibuka.",
                         checked = state.updateAuto,
                         onCheckedChange = { state.applyUpdateAuto(it) },
                         showDivider = true
                     )
                     NavRow(
-                        "Cek update sekarang",
-                        subtitle = if (state.updateChecking) "Memeriksa rilis terbaru…" else state.updateStatus.ifBlank { "Hanya versi terbaru yang ditawarkan" },
+                        "Periksa pembaruan sekarang",
+                        subtitle = if (state.updateChecking) "Memeriksa rilis terbaru…" else state.updateStatus.ifBlank { "Hanya versi terbaru yang ditawarkan." },
                         value = if (state.updateChecking) "…" else "",
                         showChevron = false,
                         onClick = { state.checkUpdate(context, true) }
                     )
-                    val ready = state.downloadedUpdateVersion()
+                    val ready = state.updateReadyVersion
                     if (ready.isNotBlank()) {
                         NavRow(
-                            "Update " + ready + " siap dipasang",
+                            "Pembaruan " + ready + " siap dipasang",
                             subtitle = "Ketuk untuk membuka pemasang",
                             value = "Pasang",
                             showDivider = true,
@@ -233,13 +244,17 @@ fun SettingsScreen(state: ChatState) {
                         showDivider = true
                     )
                     Row(
-                        Modifier.fillMaxWidth().clickable { themeOpen = !themeOpen }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        Modifier.fillMaxWidth().bloomClickable(pressedScale = 0.985f) { themeOpen = !themeOpen }.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Tema", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.ink, modifier = Modifier.weight(1f))
                         Text(themeLabel, fontSize = 13.5.sp, color = p.muted)
                     }
-                    AnimatedVisibility(themeOpen) {
+                    AnimatedVisibility(
+                        visible = themeOpen,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                    ) {
                         ThemeSegmented(state.themeMode) { state.setTheme(it) }
                     }
                     NavRow("Versi", value = versionName, showChevron = false)
@@ -257,7 +272,7 @@ fun SettingsScreen(state: ChatState) {
                     )
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            "Semua percakapan dan API key tersimpan di perangkat ini. Tidak ada data yang dikirim ke server selain provider pilihanmu.",
+                            "Semua percakapan dan API key tersimpan di perangkat ini. Saat kamu bertanya, data dikirim hanya ke provider yang dipilih. Jika Cari di web aktif, kueri juga dikirim ke layanan pencarian dan situs terkait.",
                             fontSize = 12.sp, lineHeight = 18.sp, color = p.muted
                         )
                     }
@@ -266,7 +281,7 @@ fun SettingsScreen(state: ChatState) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "bloom " + versionName + " · dibuat untuk dipakai sendiri",
+                    "bloom " + versionName + " · dibuat untuk penggunaan pribadi",
                     fontSize = 11.5.sp, color = p.muted,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -307,7 +322,7 @@ private fun thinkingLabel(level: String): String = when (level) {
 
 private fun thinkingHint(prov: ProviderConfig): String = when (prov.reasoning) {
     "native" -> "DeepSeek menampilkan penalaran asli (coba deepseek-reasoner)"
-    "anthropic" -> "Claude memakai thinking budget sesuai level"
+    "anthropic" -> "Claude memakai anggaran berpikir sesuai level"
     "effort" -> "Dikirim sebagai reasoning_effort ke model yang mendukung"
     else -> "Model diberi instruksi berpikir bertahap sebelum menjawab"
 }
@@ -335,10 +350,23 @@ private fun ThinkingDialog(state: ChatState, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 for ((id, item) in options) {
                     val selected = state.thinkingLevel == id
+                    val interaction = remember(id) { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val rowBg by animateColorAsState(
+                        when {
+                            selected -> p.accentSoft
+                            pressed -> p.fill
+                            else -> p.surface
+                        },
+                        tween(180),
+                        label = "thinkingBg"
+                    )
+                    val rowScale = rememberBloomPress(interaction, 0.985f)
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) p.accentSoft else p.surface)
-                            .clickable { state.setThinking(id); onDismiss() }
+                        Modifier.fillMaxWidth().graphicsLayer { scaleX = rowScale; scaleY = rowScale }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(rowBg)
+                            .clickable(interactionSource = interaction, indication = null) { state.setThinking(id); onDismiss() }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -350,7 +378,20 @@ private fun ThinkingDialog(state: ChatState, onDismiss: () -> Unit) {
                             )
                             Text(item.second, fontSize = 11.5.sp, color = p.muted)
                         }
-                        if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                            AnimatedVisibility(
+                                visible = selected,
+                                enter = fadeIn(tween(120)) + scaleIn(tween(160)),
+                                exit = fadeOut(tween(100)) + scaleOut(tween(120))
+                            ) {
+                                Icon(
+                                    ImageVector.vectorResource(R.drawable.ic_bloom_check),
+                                    contentDescription = "Dipilih",
+                                    tint = p.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                 }
@@ -370,19 +411,25 @@ private fun ThemeSegmented(current: String, onPick: (String) -> Unit) {
     ) {
         for ((id, label) in options) {
             val selected = current == id
+            val interaction = remember(id) { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val bg by animateColorAsState(if (selected) p.surface else Color.Transparent, tween(200), label = "themeSegBg")
+            val fg by animateColorAsState(if (selected) p.ink else p.muted, tween(200), label = "themeSegFg")
+            val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(140), label = "themeSegScale")
             Box(
                 Modifier.weight(1f)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
                     .then(if (selected && !p.dark) Modifier.shadow(2.dp, RoundedCornerShape(9.dp)) else Modifier)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) p.surface else Color.Transparent)
-                    .clickable { onPick(id) }
+                    .background(bg)
+                    .clickable(interactionSource = interaction, indication = null) { onPick(id) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label, fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) p.ink else p.muted
+                    color = fg
                 )
             }
         }
@@ -397,7 +444,7 @@ private fun EditPromptDialog(state: ChatState, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(22.dp),
         containerColor = p.surface,
-        title = { Text("System prompt", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+        title = { Text("Prompt sistem", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
         text = {
             Column {
                 Text("Instruksi tetap yang ikut di setiap percakapan.", fontSize = 13.sp, lineHeight = 19.sp, color = p.muted)

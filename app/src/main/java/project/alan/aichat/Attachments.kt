@@ -62,15 +62,20 @@ object Attachments {
                 } else if (mime == "application/pdf" || name.lowercase().endsWith(".pdf")) {
                     err = "PDF belum didukung. Kirim teksnya atau ubah dulu jadi gambar."
                 } else {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (bytes == null) err = "Berkas tidak bisa dibaca."
-                    else if (bytes.size > MAX_TEXT) err = "Berkas terlalu besar (maks 1 MB untuk teks)."
-                    else if (bytes.any { it == 0.toByte() }) err = "Berkas ini bukan teks. Hanya gambar dan berkas teks yang didukung."
-                    else {
-                        att = Attachment(
-                            name = name, mime = mime.ifBlank { "text/plain" }, kind = "text",
-                            text = String(bytes, Charsets.UTF_8), bytes = bytes.size
-                        )
+                    val input = context.contentResolver.openInputStream(uri)
+                    if (input == null) {
+                        err = "Berkas tidak bisa dibaca."
+                    } else {
+                        // Baca berbatas: jangan pernah memuat berkas raksasa ke memori.
+                        val bytes = input.use { readBounded(it, MAX_TEXT) }
+                        if (bytes == null) err = "Berkas terlalu besar (maks 1 MB untuk teks)."
+                        else if (bytes.any { it == 0.toByte() }) err = "Berkas ini bukan teks. Hanya gambar dan berkas teks yang didukung."
+                        else {
+                            att = Attachment(
+                                name = name, mime = mime.ifBlank { "text/plain" }, kind = "text",
+                                text = String(bytes, Charsets.UTF_8), bytes = bytes.size
+                            )
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -78,6 +83,19 @@ object Attachments {
             }
             Handler(Looper.getMainLooper()).post { onResult(att, err) }
         }.start()
+    }
+
+    /** Baca paling banyak [max] byte; null kalau berkas lebih besar dari batas. */
+    private fun readBounded(input: java.io.InputStream, max: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > max) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     private fun readScaled(context: Context, uri: Uri): Bitmap? {

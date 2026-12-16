@@ -48,6 +48,12 @@ object Updates {
     fun clearDownload(ctx: Context) {
         runCatching { apkFile(ctx).delete() }
         runCatching { tmpFile(ctx).delete() }
+        runCatching {
+            val dir = File(ctx.filesDir, "update")
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.startsWith("update-") || f.name == "update.apk.new")) f.delete()
+            }
+        }
     }
 
     /** true kalau [candidate] lebih baru dari [current]. */
@@ -102,7 +108,7 @@ object Updates {
                     }
                     if (url.isBlank()) url = fallback
                     if (version.isBlank() || url.isBlank()) {
-                        error = "Rilis terbaru tidak punya APK."
+                        error = "Rilis terbaru tidak menyertakan APK."
                     } else {
                         result = UpdateRelease(version, url, notes)
                     }
@@ -150,6 +156,70 @@ object Updates {
         }
     }.getOrNull()
 
+    /**
+     * Verifikasi utuh APK pembaruan sebelum dipasang:
+     * 1) seluruh isi ditandatangani dan lolos verifikasi JAR v1 (deteksi isi diubah),
+     * 2) sertifikat penanda tangan sama dengan aplikasi terpasang,
+     * 3) nama paket, versi, dan sertifikat menurut PackageManager cocok.
+     * Mengembalikan pesan error, atau null kalau valid.
+     */
+    fun verifyApk(ctx: Context, file: File, expectedVersion: String? = null): String? {
+        if (!file.exists() || file.length() < 1024) return "APK pembaruan belum diunduh."
+        verifyJarSignature(file)?.let { return it }
+        if (!signatureMatchesInstalled(ctx, file)) return "Tanda tangan APK belum cocok dengan aplikasi ini."
+        val pm = ctx.packageManager
+        if (Build.VERSION.SDK_INT >= 28) {
+            val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            val info = pm.getPackageArchiveInfo(file.absolutePath, flags)
+                ?: return "APK pembaruan rusak atau tidak bisa dibaca."
+            if (info.packageName != ctx.packageName) return "APK pembaruan bukan untuk aplikasi ini."
+            val apkCert = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            if (!sameCert(apkCert, installedCert(ctx))) return "Tanda tangan APK belum cocok dengan aplikasi ini."
+            if (info.versionCode <= BuildConfig.VERSION_CODE) return "APK pembaruan bukan versi yang lebih baru."
+            if (expectedVersion != null && info.versionName != expectedVersion) return "Versi APK pembaruan tidak sesuai."
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = android.content.pm.PackageManager.GET_SIGNATURES
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageArchiveInfo(file.absolutePath, flags)
+                ?: return "APK pembaruan rusak atau tidak bisa dibaca."
+            if (info.packageName != ctx.packageName) return "APK pembaruan bukan untuk aplikasi ini."
+            @Suppress("DEPRECATION")
+            val apkCert = info.signatures?.firstOrNull()?.toByteArray()
+            if (!sameCert(apkCert, installedCert(ctx))) return "Tanda tangan APK belum cocok dengan aplikasi ini."
+            @Suppress("DEPRECATION")
+            if (info.versionCode <= BuildConfig.VERSION_CODE) return "APK pembaruan bukan versi yang lebih baru."
+            if (expectedVersion != null && info.versionName != expectedVersion) return "Versi APK pembaruan tidak sesuai."
+        }
+        return null
+    }
+
+    /** Verifikasi JAR v1 atas seluruh entri non-META-INF; SecurityException berarti isi diubah. */
+    private fun verifyJarSignature(file: File): String? {
+        return try {
+            java.util.jar.JarFile(file, true).use { jar ->
+                val entries = jar.entries()
+                val buf = ByteArray(16 * 1024)
+                var signedEntries = 0
+                while (entries.hasMoreElements()) {
+                    val e = entries.nextElement()
+                    if (e.isDirectory || e.name.startsWith("META-INF/")) continue
+                    jar.getInputStream(e).use { input ->
+                        while (input.read(buf) > 0) { }
+                    }
+                    val certs = e.certificates
+                    if (certs.isNullOrEmpty()) return "APK pembaruan tidak ditandatangani dengan lengkap."
+                    signedEntries++
+                }
+                if (signedEntries == 0) "APK pembaruan tidak memiliki isi yang ditandatangani." else null
+            }
+        } catch (e: SecurityException) {
+            "Tanda tangan APK pembaruan tidak valid atau berkas rusak."
+        } catch (e: Exception) {
+            "APK pembaruan rusak atau tidak bisa dibaca."
+        }
+    }
+
     /** True kalau APK ditandatangani kunci yang sama dengan app terpasang. */
     fun signatureMatchesInstalled(ctx: Context, file: File): Boolean {
         val a = certBytesInApk(file) ?: return false
@@ -168,12 +238,15 @@ object Updates {
     fun install(ctx: Context) {
         val f = apkFile(ctx)
         if (!f.exists() || f.length() < 1024) {
-            Toast.makeText(ctx, "APK update belum diunduh.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "APK pembaruan belum diunduh.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!signatureMatchesInstalled(ctx, f)) {
+        val expected = Store(ctx).updateVersion.ifBlank { null }
+        val err = verifyApk(ctx, f, expected)
+        if (err != null) {
             clearDownload(ctx)
-            Toast.makeText(ctx, "APK update ditolak: tanda tangannya beda dengan app ini.", Toast.LENGTH_LONG).show()
+            Store(ctx).clearDownloadedUpdate()
+            Toast.makeText(ctx, "APK pembaruan ditolak: " + err, Toast.LENGTH_LONG).show()
             return
         }
         runCatching {
@@ -197,7 +270,14 @@ class UpdateService : Service() {
         const val EXTRA_URL = "url"
         const val EXTRA_VERSION = "version"
         const val EXTRA_NOTES = "notes"
+        const val EXTRA_OPEN_UPDATE = "open_update"
+        const val ACTION_DOWNLOADED = "project.alan.aichat.action.UPDATE_DOWNLOADED"
     }
+
+    private val jobLock = Any()
+    private var jobSeq = 0
+    private var runningJob = 0
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -206,14 +286,26 @@ class UpdateService : Service() {
         val version = intent?.getStringExtra(EXTRA_VERSION) ?: ""
         val notes = intent?.getStringExtra(EXTRA_NOTES) ?: ""
         if (url.isNullOrBlank()) {
-            stopSelf()
+            val running = synchronized(jobLock) { runningJob != 0 }
+            if (!running) stopSelf(startId)
             return START_NOT_STICKY
+        }
+        var jobId = 0
+        val alreadyRunning: Boolean
+        synchronized(jobLock) {
+            lastStartId = startId
+            alreadyRunning = runningJob != 0
+            if (!alreadyRunning) {
+                jobSeq += 1
+                runningJob = jobSeq
+                jobId = runningJob
+            }
         }
         createChannel()
         val nm = NotificationManagerCompat.from(this)
         val start = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Mengunduh update " + version)
+            .setContentTitle("Mengunduh pembaruan " + version)
             .setContentText("Berjalan di latar belakang")
             .setProgress(0, 0, true)
             .setOngoing(true)
@@ -225,15 +317,22 @@ class UpdateService : Service() {
         } else {
             startForeground(NOTIF_ID, start)
         }
-        Thread { download(nm, url, version, notes) }.start()
+        // Permintaan ganda saat unduhan masih berjalan tidak memulai job baru; tetap
+        // panggil startForeground agar permintaan startForegroundService terpenuhi.
+        if (!alreadyRunning) Thread { download(nm, url, version, notes, jobId) }.start()
         return START_NOT_STICKY
     }
 
-    private fun download(nm: NotificationManagerCompat, url: String, version: String, notes: String) {
+    private fun download(nm: NotificationManagerCompat, url: String, version: String, notes: String, jobId: Int) {
         var ok = false
         try {
-            Updates.clearDownload(this)
-            val tmp = Updates.tmpFile(this)
+            val dir = File(filesDir, "update").apply { mkdirs() }
+            // Bersihkan sisa berkas sementara lama; APK lama yang sudah siap tidak dihapus
+            // sampai pengganti baru selesai diunduh dan lolos verifikasi.
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".tmp") || f.name.endsWith(".new"))) f.delete()
+            }
+            val tmp = File(dir, "update-" + jobId + ".apk.tmp")
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
@@ -262,33 +361,47 @@ class UpdateService : Service() {
             }
             conn.disconnect()
             if (tmp.length() < 1024) throw IllegalStateException("Berkas kosong")
-            // Hanya APK bertanda tangan kunci app ini yang boleh dipasang.
-            if (!Updates.signatureMatchesInstalled(this, tmp)) {
+            // Hanya APK utuh bertanda tangan kunci app ini dengan paket & versi yang benar.
+            val err = Updates.verifyApk(this, tmp, version)
+            if (err != null) {
                 tmp.delete()
-                throw IllegalStateException("Tanda tangan APK belum cocok dengan app ini")
+                throw IllegalStateException(err)
             }
             val apk = Updates.apkFile(this)
-            runCatching { apk.delete() }
+            // Terbitkan atomik: rename menimpa APK lama hanya setelah unduhan baru valid.
             if (!tmp.renameTo(apk)) {
-                tmp.copyTo(apk, overwrite = true)
+                val staged = File(dir, "update.apk.new")
+                runCatching { staged.delete() }
+                tmp.copyTo(staged, overwrite = true)
                 tmp.delete()
+                if (!staged.renameTo(apk)) {
+                    runCatching { apk.delete() }
+                    if (!staged.renameTo(apk)) throw IllegalStateException("Gagal menyimpan APK pembaruan")
+                }
             }
             val store = Store(this)
             store.updateVersion = version
             store.updateNotes = notes
             ok = true
         } catch (e: Exception) {
-            failNotification(nm, e.message ?: "unduhan gagal")
+            failNotification(nm, e.message ?: "Unduhan gagal")
         }
-        if (ok) doneNotification(nm, version)
+        if (ok) {
+            doneNotification(nm, version)
+            runCatching { sendBroadcast(Intent(ACTION_DOWNLOADED).setPackage(packageName)) }
+        }
+        val stopId = synchronized(jobLock) {
+            if (runningJob == jobId) runningJob = 0
+            lastStartId
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (stopId > 0) stopSelf(stopId) else stopSelf()
     }
 
     private fun showProgress(nm: NotificationManagerCompat, version: String, pct: Int) {
         val n = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Mengunduh update " + version)
+            .setContentTitle("Mengunduh pembaruan " + version)
             .setProgress(100, pct, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -298,14 +411,18 @@ class UpdateService : Service() {
     }
 
     private fun doneNotification(nm: NotificationManagerCompat, version: String) {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_OPEN_UPDATE, true)
+        }
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this, 0, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Update " + version + " siap dipasang")
-            .setContentText("Buka bloom untuk memasang")
+            .setContentTitle("Pembaruan " + version + " siap dipasang")
+            .setContentText("Ketuk untuk memasang")
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -316,7 +433,7 @@ class UpdateService : Service() {
     private fun failNotification(nm: NotificationManagerCompat, message: String) {
         val n = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Gagal mengunduh update")
+            .setContentTitle("Gagal mengunduh pembaruan")
             .setContentText(message)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -327,7 +444,7 @@ class UpdateService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL, "Pembaruan aplikasi", NotificationManager.IMPORTANCE_LOW)
-            ch.description = "Unduhan update bloom"
+            ch.description = "Unduhan pembaruan bloom"
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
         }
     }
@@ -338,14 +455,12 @@ fun UpdatePrompt(state: ChatState) {
     val p = ai()
     val context = LocalContext.current
     val rel = state.updateRelease ?: return
-    val downloaded = remember(rel) {
-        Updates.apkFile(context).exists() && Store(context).updateVersion == rel.version
-    }
+    val downloaded = state.updateReadyVersion == rel.version
     AlertDialog(
         onDismissRequest = { state.dismissUpdate() },
         shape = RoundedCornerShape(22.dp),
         containerColor = p.surface,
-        title = { Text("Update " + rel.version + " tersedia", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+        title = { Text("Pembaruan " + rel.version + " tersedia", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.ink) },
         text = {
             Column {
                 Text("Versi terpasang: " + BuildConfig.VERSION_NAME, fontSize = 12.5.sp, color = p.muted)
@@ -355,8 +470,8 @@ fun UpdatePrompt(state: ChatState) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (downloaded) "Update sudah diunduh dan siap dipasang."
-                    else "Unduhan berjalan di latar belakang; kamu bisa menutup app.",
+                    if (downloaded) "Pembaruan sudah diunduh dan siap dipasang."
+                    else "Unduhan berjalan di latar belakang; kamu bisa menutup aplikasi.",
                     fontSize = 12.5.sp, lineHeight = 18.sp, color = p.accent
                 )
             }

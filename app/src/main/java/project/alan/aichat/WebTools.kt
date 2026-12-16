@@ -90,7 +90,7 @@ object WebTools {
         return t.trim()
     }
 
-    private fun get(url: String, timeoutMs: Int): String? {
+    private fun get(url: String, timeoutMs: Int, maxBytes: Int = 256 * 1024): String? {
         var c: HttpURLConnection? = null
         return try {
             c = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -103,7 +103,8 @@ object WebTools {
             }
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream ?: return null
-            val bytes = stream.readBytes()
+            // Batasi pembacaan supaya halaman raksasa tidak menghabiskan memori.
+            val bytes = stream.use { readUpTo(it, maxBytes) }
             val text = String(bytes, Charsets.UTF_8)
             if (text.contains("charset=iso-8859-1", true) || text.contains("charset=windows-1252", true))
                 String(bytes, Charsets.ISO_8859_1) else text
@@ -112,5 +113,18 @@ object WebTools {
         } finally {
             runCatching { c?.disconnect() }
         }
+    }
+
+    private fun readUpTo(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (total < max) {
+            val n = input.read(buf, 0, minOf(buf.size, max - total))
+            if (n < 0) break
+            out.write(buf, 0, n)
+            total += n
+        }
+        return out.toByteArray()
     }
 }

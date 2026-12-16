@@ -1,17 +1,22 @@
 package project.alan.aichat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,17 +37,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -59,7 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -70,7 +70,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
     val p = ai()
@@ -102,8 +102,8 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
                 color = p.bg,
                 shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
                 modifier = Modifier.fillMaxHeight().width(width)
-                    .shadow(20.dp, RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
                     .offset { IntOffset(slide.roundToPx(), 0) }
+                    .shadow(20.dp, RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), clip = false)
             ) {
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     Row(
@@ -115,61 +115,69 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
                         Text("Riwayat", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink, letterSpacing = (-0.3).sp)
                         Spacer(Modifier.weight(1f))
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClose),
+                            Modifier.size(32.dp).clip(CircleShape).bloomClickable(pressedScale = 0.86f, onClick = onClose),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.muted, modifier = Modifier.size(17.dp))
+                            Icon(ImageVector.vectorResource(R.drawable.ic_bloom_close), contentDescription = "Tutup", tint = p.muted, modifier = Modifier.size(17.dp))
                         }
                     }
 
-                    if (state.conversations.isEmpty()) {
-                        Column(
-                            Modifier.weight(1f).fillMaxWidth().padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Box(
-                                Modifier.size(52.dp).clip(CircleShape).background(p.fill),
-                                contentAlignment = Alignment.Center
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        AnimatedContent(
+                            targetState = state.conversations.isEmpty(),
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                            label = "historyContent"
+                        ) { empty ->
+                            if (empty) {
+                                Column(
+                                    Modifier.fillMaxSize().padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        Modifier.size(52.dp).clip(CircleShape).background(p.fill),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(ImageVector.vectorResource(R.drawable.ic_bloom_chat), contentDescription = null, tint = p.muted, modifier = Modifier.size(22.dp))
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Belum ada percakapan", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text("Percakapan yang kamu mulai akan muncul di sini.", fontSize = 12.sp, color = p.muted)
+                                }
+                            } else {
+                            val ordered = state.conversations.sortedWith(
+                                compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt }
+                            )
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = p.muted, modifier = Modifier.size(22.dp))
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text("Belum ada percakapan", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
-                            Spacer(Modifier.height(3.dp))
-                            Text("Chat yang kamu mulai muncul di sini.", fontSize = 12.sp, color = p.muted)
-                        }
-                    } else {
-                        val ordered = state.conversations.sortedWith(
-                            compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt }
-                        )
-                        LazyColumn(
-                            Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            items(ordered, key = { it.id }) { conv ->
-                                Column(Modifier.animateItem()) {
-                                    DrawerRow(
-                                        conv = conv,
-                                        current = conv.id == state.convId,
-                                        running = state.isRunning(conv.id),
-                                        onClick = { state.openConversation(conv); onClose() },
-                                        onLongPress = { sheetConv = conv }
-                                    )
+                                items(ordered, key = { it.id }) { conv ->
+                                    Column(Modifier.animateItem()) {
+                                        DrawerRow(
+                                            conv = conv,
+                                            current = conv.id == state.convId,
+                                            running = state.isRunning(conv.id),
+                                            onClick = { state.openConversation(conv); onClose() },
+                                            onLongPress = { sheetConv = conv }
+                                        )
+                                    }
                                 }
                             }
                         }
+                }
                     }
 
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)
                             .clip(RoundedCornerShape(14.dp)).background(p.accent)
-                            .clickable { state.newChat(); onClose() }
+                            .bloomClickable(pressedScale = 0.97f) { state.newChat(); onClose() }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                        Icon(ImageVector.vectorResource(R.drawable.ic_bloom_plus), contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Chat baru", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
@@ -185,23 +193,34 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
         ModalBottomSheet(
             onDismissRequest = { sheetConv = null },
             containerColor = p.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            dragHandle = { BloomSheetHandle() }
         ) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                 Text(
-                    sheet.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.ink,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                    sheet.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, letterSpacing = (-0.3).sp
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(state.providerName(sheet.providerId) + " · " + sheet.messages.size + " pesan", fontSize = 12.sp, color = p.muted)
-                Spacer(Modifier.height(10.dp))
-                SheetAction(Icons.Rounded.Info, "Info") { infoConv = sheet; sheetConv = null }
-                SheetAction(Icons.Rounded.Edit, "Edit nama") { editConv = sheet; editName = sheet.title; sheetConv = null }
-                SheetAction(
-                    Icons.Rounded.PushPin,
-                    if (sheet.pinned) "Lepas pin" else "Pin ke atas"
-                ) { state.togglePin(sheet); sheetConv = null }
-                SheetAction(Icons.Rounded.Delete, "Hapus", danger = true) { pendingDelete = sheet; sheetConv = null }
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    color = p.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, p.hair),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        SheetAction(R.drawable.ic_bloom_info, "Info percakapan", showDivider = true) { infoConv = sheet; sheetConv = null }
+                        SheetAction(R.drawable.ic_bloom_edit, "Edit nama", showDivider = true) { editConv = sheet; editName = sheet.title; sheetConv = null }
+                        SheetAction(
+                            R.drawable.ic_bloom_pin,
+                            if (sheet.pinned) "Lepas pin" else "Pin ke atas",
+                            showDivider = true
+                        ) { state.togglePin(sheet); sheetConv = null }
+                        SheetAction(R.drawable.ic_bloom_trash, "Hapus", danger = true) { pendingDelete = sheet; sheetConv = null }
+                    }
+                }
             }
         }
     }
@@ -212,14 +231,14 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
             onDismissRequest = { editConv = null },
             shape = RoundedCornerShape(22.dp),
             containerColor = p.surface,
-            title = { Text("Edit nama sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+            title = { Text("Edit nama percakapan", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
             text = {
                 OutlinedTextField(
                     value = editName,
                     onValueChange = { editName = it },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    placeholder = { Text("Nama sesi", fontSize = 14.sp, color = p.muted) }
+                    placeholder = { Text("Nama percakapan", fontSize = 14.sp, color = p.muted) }
                 )
             },
             confirmButton = {
@@ -238,7 +257,7 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
             onDismissRequest = { infoConv = null },
             shape = RoundedCornerShape(22.dp),
             containerColor = p.surface,
-            title = { Text("Info sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
+            title = { Text("Info percakapan", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
             text = {
                 Column {
                     InfoRow("Nama", info.title)
@@ -259,7 +278,7 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
             shape = RoundedCornerShape(22.dp),
             containerColor = p.surface,
             title = { Text("Hapus percakapan?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink) },
-            text = { Text("\"" + target.title + "\" akan dihapus permanen dari perangkat ini.", fontSize = 14.5.sp, lineHeight = 21.sp, color = p.ink2) },
+            text = { Text("Percakapan \"" + target.title + "\" akan dihapus permanen dari perangkat ini.", fontSize = 14.5.sp, lineHeight = 21.sp, color = p.ink2) },
             confirmButton = {
                 TextButton(onClick = { state.deleteConversation(target); pendingDelete = null }) {
                     Text("Hapus", color = p.err, fontWeight = FontWeight.SemiBold)
@@ -270,7 +289,6 @@ fun HistoryDrawer(open: Boolean, onClose: () -> Unit, state: ChatState) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerRow(
     conv: Conversation,
@@ -286,7 +304,7 @@ private fun DrawerRow(
     )
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(bg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+            .bloomCombinedClickable(pressedScale = 0.98f, onLongClick = onLongPress, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -307,23 +325,55 @@ private fun DrawerRow(
         }
         if (conv.pinned) {
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Rounded.PushPin, contentDescription = "Disematkan", tint = p.muted, modifier = Modifier.size(14.dp))
+            Icon(ImageVector.vectorResource(R.drawable.ic_bloom_pin), contentDescription = "Disematkan", tint = p.muted, modifier = Modifier.size(14.dp))
         }
     }
 }
 
 @Composable
-private fun SheetAction(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun SheetAction(
+    iconRes: Int,
+    label: String,
+    danger: Boolean = false,
+    showDivider: Boolean = false,
+    onClick: () -> Unit
+) {
     val p = ai()
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = if (danger) p.err else p.ink2, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(13.dp))
-        Text(label, fontSize = 14.5.sp, color = if (danger) p.err else p.ink)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        if (pressed) (if (danger) p.errBg else p.fill) else Color.Transparent,
+        tween(140),
+        label = "sheetActionBg"
+    )
+    val fg by animateColorAsState(
+        when {
+            danger -> p.err
+            pressed -> p.accent
+            else -> p.ink2
+        },
+        tween(140),
+        label = "sheetActionTint"
+    )
+    val scale = rememberBloomPress(interaction, 0.98f)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(bg)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(ImageVector.vectorResource(iconRes), contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(13.dp))
+            Text(
+                label,
+                fontSize = 14.5.sp,
+                fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (danger) p.err else p.ink
+            )
+        }
+        if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 45.dp))
     }
 }
 

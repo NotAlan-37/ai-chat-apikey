@@ -1,6 +1,7 @@
 package project.alan.aichat
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -34,11 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -85,11 +82,13 @@ fun CircleIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(120), label = "iconPress")
+    val bg by animateColorAsState(if (pressed && enabled) p.fill else Color.Transparent, tween(140), label = "iconBg")
     Box(
         Modifier
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(12.dp))
+            .background(bg)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -110,40 +109,72 @@ fun CircleIconButton(
 @Composable
 fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
     val p = ai()
-    val scale by animateFloatAsState(if (enabled || streaming) 1f else 0.94f, tween(150), label = "sendScale")
-    val bg = when {
-        streaming -> p.ink
-        enabled -> p.accent
-        else -> p.fill2
-    }
+    val active = enabled || streaming
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        when {
+            pressed && active -> 0.92f
+            active -> 1f
+            else -> 0.94f
+        },
+        tween(150),
+        label = "sendScale"
+    )
+    val bg by animateColorAsState(
+        when {
+            streaming -> p.ink
+            enabled -> p.accent
+            else -> p.fill2
+        },
+        tween(220),
+        label = "sendBg"
+    )
+    val fg by animateColorAsState(
+        when {
+            streaming -> p.bg
+            enabled -> Color.White
+            else -> p.muted
+        },
+        tween(220),
+        label = "sendFg"
+    )
     Box(
         Modifier
             .size(38.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                shadowElevation = if (enabled || streaming) 9.dp.toPx() else 0f
+                shadowElevation = if (active) 9.dp.toPx() else 0f
                 shape = CircleShape
                 clip = true
                 spotShadowColor = p.accent
                 ambientShadowColor = p.accent
             }
             .background(bg)
-            .clickable(enabled = enabled || streaming, role = Role.Button, onClick = onClick),
+            .clickable(
+                enabled = active,
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (streaming) {
             CircularProgressIndicator(
                 modifier = Modifier.size(34.dp),
-                color = Color.White.copy(alpha = 0.55f),
+                color = fg.copy(alpha = 0.4f),
                 strokeWidth = 1.4.dp
             )
         }
-        Crossfade(targetState = streaming, animationSpec = tween(160), label = "sendIcon") { stop ->
+        Crossfade(targetState = streaming, animationSpec = tween(180), label = "sendIcon") { stop ->
             Icon(
-                if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                imageVector = ImageVector.vectorResource(
+                    if (stop) R.drawable.ic_bloom_stop else R.drawable.ic_bloom_send
+                ),
                 contentDescription = if (stop) "Hentikan jawaban" else "Kirim pesan",
-                tint = if (enabled || streaming) Color.White else p.muted,
+                tint = fg,
                 modifier = Modifier.size(if (stop) 13.dp else 20.dp)
             )
         }
@@ -216,7 +247,7 @@ fun NavRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.bloomClickable(pressedScale = 0.985f, onClick = onClick) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -241,7 +272,12 @@ fun NavRow(
             if (trailing != null) trailing()
             if (onClick != null && showChevron) {
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.muted.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_bloom_chevron_right),
+                    contentDescription = null,
+                    tint = p.muted.copy(alpha = 0.7f),
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
         if (showDivider) HorizontalDivider(color = p.hair, modifier = Modifier.padding(start = 16.dp))
@@ -280,8 +316,18 @@ fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, onCheck
 @Composable
 fun DestructiveRow(text: String, onClick: () -> Unit) {
     val p = ai()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(if (pressed) p.errBg else Color.Transparent, tween(140), label = "destructiveBg")
+    val scale = rememberBloomPress(interaction, 0.98f)
     Box(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 15.dp),
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(role = Role.Button, interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 15.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.err)
@@ -341,18 +387,20 @@ fun AiTextField(
 @Composable
 fun PillChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val p = ai()
+    val bg by animateColorAsState(if (selected) p.accent else p.fill, tween(200), label = "pillBg")
+    val fg by animateColorAsState(if (selected) Color.White else p.ink2, tween(200), label = "pillFg")
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) p.accent else p.fill)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .background(bg)
+            .bloomClickable(pressedScale = 0.95f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {
         Text(
             text,
             fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Color.White else p.ink2,
+            color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -385,7 +433,7 @@ fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable RowSco
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CircleIconButton(Icons.Rounded.ArrowBack, "Kembali", onClick = onBack)
+            CircleIconButton(ImageVector.vectorResource(R.drawable.ic_bloom_back), "Kembali", onClick = onBack)
             Spacer(Modifier.width(2.dp))
             Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = p.ink, modifier = Modifier.weight(1f))
             trailing()

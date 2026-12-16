@@ -203,7 +203,7 @@ object ApiClient {
                         val ut = usageOf(whole, anthropic)
                         if (ut > 0) onUsage(ut)
                         val text = extractFullText(whole, anthropic)
-                        if (text != null) {
+                        if (!text.isNullOrBlank()) {
                             onToken(text)
                             onDone()
                         } else onError(plainError(whole))
@@ -211,6 +211,8 @@ object ApiClient {
                     return@Thread
                 }
                 var gotText = false
+                var sawDone = false
+                var streamErr: String? = null
                 var usedTokens = 0
                 val raw = StringBuilder()
                 reader.use { r ->
@@ -219,35 +221,55 @@ object ApiClient {
                         if (handle.stopped) break
                         if (!line.startsWith("data:")) continue
                         val data = line.substring(5).trim()
-                        if (data == "[DONE]") break
+                        if (data == "[DONE]") {
+                            sawDone = true
+                            break
+                        }
                         if (data.isEmpty()) continue
+                        val err = streamError(data)
+                        if (err != null) {
+                            streamErr = err
+                            break
+                        }
                         if (raw.length < 40000) raw.append(data).append('\n')
                         val uu = usageOf(data, anthropic)
                         if (uu > 0) usedTokens = uu
+                        if (isStreamDone(data, anthropic)) sawDone = true
                         val d = parseDelta(data, anthropic)
-                        if (d.reasoning != null) onReasoning(d.reasoning)
-                        if (d.text != null) {
+                        val rsn = d.reasoning
+                        if (!rsn.isNullOrEmpty()) onReasoning(rsn)
+                        val txt = d.text
+                        if (!txt.isNullOrEmpty()) {
                             gotText = true
-                            if (d.text.isNotEmpty()) onToken(d.text)
+                            onToken(txt)
                         }
                     }
                 }
                 if (usedTokens > 0) onUsage(usedTokens)
                 if (!handle.stopped) {
-                    if (!gotText) {
-                        val rescued = salvage(raw.toString())
-                        if (!rescued.isNullOrBlank()) {
-                            onToken(rescued)
+                    when {
+                        streamErr != null -> onError(streamErr ?: "Provider mengembalikan error.")
+                        sawDone -> {
+                            if (!gotText) {
+                                val rescued = salvage(raw.toString())
+                                if (!rescued.isNullOrBlank()) onToken(rescued)
+                            }
                             onDone()
-                        } else {
-                            val snip = raw.toString().replace("\n", " ").take(160)
-                            onError(
-                                "Provider tidak mengirim teks" +
-                                    (if (snip.isBlank()) ". Coba lagi atau ganti model." else ". Cuplikan balasan: " + snip)
-                            )
                         }
-                    } else {
-                        onDone()
+                        !gotText -> {
+                            val rescued = salvage(raw.toString())
+                            if (!rescued.isNullOrBlank()) {
+                                onToken(rescued)
+                                onDone()
+                            } else {
+                                val snip = raw.toString().replace("\n", " ").take(160)
+                                onError(
+                                    "Koneksi terputus sebelum provider mengirim jawaban" +
+                                        (if (snip.isBlank()) "." else ". Cuplikan balasan: " + snip)
+                                )
+                            }
+                        }
+                        else -> onError("Koneksi terputus sebelum jawaban selesai. Jawaban mungkin terpotong.")
                     }
                 }
             } catch (e: Exception) {
@@ -305,6 +327,51 @@ object ApiClient {
         }
         Delta(null, null)
     }.getOrDefault(Delta(null, null))
+
+    /** Pesan error yang dikirim provider di dalam event SSE. */
+    private fun streamError(data: String): String? = runCatching {
+        val o = JSONObject(data)
+        if (o.has("error") && !o.isNull("error")) {
+            val e = o.opt("error")
+            val msg = when (e) {
+                is JSONObject -> e.optString("message", "").ifBlank { e.optString("type", "") }
+                is String -> e
+                else -> ""
+            }
+            return@runCatching msg.ifBlank { "Provider mengembalikan error." }
+        }
+        if (o.optString("type", "") == "error") {
+            return@runCatching o.optString("message", "").ifBlank { "Provider mengembalikan error." }
+        }
+        null
+    }.getOrNull()
+
+    /** Tanda selesai normal: [DONE] ditangani terpisah, finish_reason / message_stop di sini. */
+    private fun isStreamDone(data: String, anthropic: Boolean): Boolean = runCatching {
+        val o = JSONObject(data)
+        if (anthropic) {
+            val type = o.optString("type", "")
+            if (type == "message_stop") return@runCatching true
+            if (type == "message_delta") {
+                val delta = o.optJSONObject("delta")
+                if (delta != null && !delta.isNull("stop_reason") &&
+                    delta.optString("stop_reason", "").isNotBlank()
+                ) return@runCatching true
+            }
+            false
+        } else {
+            val choices = o.optJSONArray("choices") ?: return@runCatching false
+            var done = false
+            for (i in 0 until choices.length()) {
+                val c = choices.optJSONObject(i) ?: continue
+                if (!c.isNull("finish_reason") && c.optString("finish_reason", "").isNotBlank()) {
+                    done = true
+                    break
+                }
+            }
+            done
+        }
+    }.getOrDefault(false)
 
     private fun extractFullText(body: String, anthropic: Boolean): String? = runCatching {
         val obj = JSONObject(body)
@@ -493,41 +560,47 @@ object ApiClient {
         }.start()
     }
 
+    /** Uji satu model (blocking). Dipakai worker pool agar batas paralel benar-benar berlaku. */
+    fun testModelBlocking(provider: ProviderConfig, apiKey: String, model: String): Triple<Boolean, Long, String> {
+        val started = System.currentTimeMillis()
+        var c: HttpURLConnection? = null
+        return try {
+            val anthropic = provider.anthropic
+            val base = provider.baseUrl.trimEnd('/')
+            c = URL(base + (if (anthropic) "/messages" else "/chat/completions")).openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 15000
+            c.readTimeout = 40000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Authorization", "Bearer " + apiKey)
+            if (anthropic) {
+                c.setRequestProperty("x-api-key", apiKey)
+                c.setRequestProperty("anthropic-version", "2023-06-01")
+            }
+            val payload = JSONObject()
+                .put("model", model)
+                .put("max_tokens", 8)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
+            c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            val ms = System.currentTimeMillis() - started
+            if (code in 200..299) Triple(true, ms, ms.toString() + " ms")
+            else Triple(false, ms, friendlyError(code, text).take(90))
+        } catch (e: Exception) {
+            Triple(false, System.currentTimeMillis() - started, e.message ?: "gagal")
+        } finally {
+            runCatching { c?.disconnect() }
+        }
+    }
+
     /** Uji satu model dengan permintaan sangat kecil, ukur waktunya. */
     fun testModel(provider: ProviderConfig, apiKey: String, model: String, callback: (Boolean, Long, String) -> Unit) {
         Thread {
-            val started = System.currentTimeMillis()
-            var c: HttpURLConnection? = null
-            try {
-                val anthropic = provider.anthropic
-                val base = provider.baseUrl.trimEnd('/')
-                c = URL(base + (if (anthropic) "/messages" else "/chat/completions")).openConnection() as HttpURLConnection
-                c.requestMethod = "POST"
-                c.connectTimeout = 15000
-                c.readTimeout = 40000
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.setRequestProperty("Authorization", "Bearer " + apiKey)
-                if (anthropic) {
-                    c.setRequestProperty("x-api-key", apiKey)
-                    c.setRequestProperty("anthropic-version", "2023-06-01")
-                }
-                val payload = JSONObject()
-                    .put("model", model)
-                    .put("max_tokens", 8)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
-                c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val code = c.responseCode
-                val text = (if (code in 200..299) c.inputStream else c.errorStream)
-                    ?.bufferedReader()?.use { it.readText() } ?: ""
-                val ms = System.currentTimeMillis() - started
-                if (code in 200..299) callback(true, ms, ms.toString() + " ms")
-                else callback(false, ms, friendlyError(code, text).take(90))
-            } catch (e: Exception) {
-                callback(false, System.currentTimeMillis() - started, e.message ?: "gagal")
-            } finally {
-                runCatching { c?.disconnect() }
-            }
+            val r = testModelBlocking(provider, apiKey, model)
+            callback(r.first, r.second, r.third)
         }.start()
     }
 }

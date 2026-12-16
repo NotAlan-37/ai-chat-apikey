@@ -3,15 +3,16 @@ package project.alan.aichat
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.tween
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,14 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,10 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -100,9 +95,8 @@ fun MessageItem(
                 Surface(
                     color = p.bubble,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp),
-                    modifier = Modifier.widthIn(max = 320.dp).pointerInput(msg.id) {
-                        detectTapGestures(onLongPress = { menu = true })
-                    }
+                    modifier = Modifier.widthIn(max = 320.dp)
+                        .bloomCombinedClickable(pressedScale = 0.97f, onLongClick = { menu = true }, onClick = {})
                 ) {
                     Column(Modifier.padding(if (shown.isBlank()) 8.dp else 10.dp)) {
                         val imgs = msg.atts.filter { it.isImage }
@@ -118,7 +112,7 @@ fun MessageItem(
                                     val thumb = remember(att.id) { attachmentThumb(att) }
                                     Box(
                                         Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)).background(p.fill)
-                                            .clickable {
+                                            .bloomClickable(pressedScale = 0.95f) {
                                                 val full = attachmentImage(att) ?: thumb
                                                 if (full != null) preview = full to att.name
                                             }
@@ -130,7 +124,7 @@ fun MessageItem(
                                             )
                                         } else {
                                             Icon(
-                                                Icons.Rounded.Description, contentDescription = null, tint = p.muted,
+                                                ImageVector.vectorResource(R.drawable.ic_bloom_album), contentDescription = null, tint = p.muted,
                                                 modifier = Modifier.align(Alignment.Center).size(20.dp)
                                             )
                                         }
@@ -147,14 +141,14 @@ fun MessageItem(
                         }
                     }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuRow("Salin") {
+                BloomPopover(expanded = menu, onDismissRequest = { menu = false }) {
+                    BloomPopoverItem(iconRes = R.drawable.ic_bloom_copy, label = "Salin pesan") {
                         clipboard.setText(AnnotatedString(msg.content))
                         Toast.makeText(context, "Pesan disalin", Toast.LENGTH_SHORT).show()
                         menu = false
                     }
-                    MenuRow("Edit") { menu = false; onEdit() }
-                    MenuRow("Kembalikan ke sini") { menu = false; onRevert() }
+                    BloomPopoverItem(iconRes = R.drawable.ic_bloom_edit, label = "Edit pesan") { menu = false; onEdit() }
+                    BloomPopoverItem(iconRes = R.drawable.ic_bloom_rewind, label = "Kembalikan ke sini") { menu = false; onRevert() }
                 }
                 preview?.let { (bmp, name) -> ImagePreviewDialog(bmp, name) { preview = null } }
                 }
@@ -164,7 +158,7 @@ fun MessageItem(
             Row(Modifier.fillMaxWidth().then(modifier)) {
                 Surface(color = p.errBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, tint = p.err, modifier = Modifier.size(18.dp))
+                        Icon(ImageVector.vectorResource(R.drawable.ic_bloom_info), contentDescription = null, tint = p.err, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("Terjadi masalah", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.err)
@@ -178,29 +172,45 @@ fun MessageItem(
         else -> {
             Column(Modifier.fillMaxWidth().then(modifier)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BloomAvatar(size = 24.dp, thinking = isStreamingLast)
+                    BloomAvatar(size = 24.dp, thinking = isStreamingLast, animate = isStreamingLast)
                     Spacer(Modifier.width(8.dp))
-                    Text(providerName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.weight(1f))
+                    Text(
+                        providerName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink2,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    )
                     if (msg.genMs > 0 && !isStreamingLast) {
                         Text(metricLabel(msg), fontSize = 10.5.sp, color = p.muted)
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(6.dp))
                     }
                     var menu by remember { mutableStateOf(false) }
                     Box {
+                        val menuInteraction = remember { MutableInteractionSource() }
+                        val menuPressed by menuInteraction.collectIsPressedAsState()
+                        val menuBg by animateColorAsState(
+                            if (menuPressed) p.fill else Color.Transparent,
+                            tween(140), label = "answerMenuBg"
+                        )
+                        val menuScale by rememberBloomPress(menuInteraction, 0.86f)
                         Box(
-                            Modifier.size(26.dp).clip(CircleShape).clickable { menu = true },
+                            Modifier.size(28.dp).graphicsLayer { scaleX = menuScale; scaleY = menuScale }
+                                .clip(CircleShape).background(menuBg)
+                                .clickable(interactionSource = menuInteraction, indication = null) { menu = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Menu jawaban", tint = p.muted, modifier = Modifier.size(17.dp))
+                            Icon(
+                                ImageVector.vectorResource(R.drawable.ic_bloom_dots), contentDescription = "Menu jawaban",
+                                tint = if (menuPressed) p.accent else p.muted, modifier = Modifier.size(17.dp)
+                            )
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            MenuRow("Salin") {
+                        BloomPopover(expanded = menu, onDismissRequest = { menu = false }) {
+                            BloomPopoverItem(iconRes = R.drawable.ic_bloom_copy, label = "Salin jawaban") {
                                 clipboard.setText(AnnotatedString(msg.content))
                                 Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
                                 menu = false
                             }
-                            if (showRegen) MenuRow("Ulangi") { menu = false; onRegen() }
+                            if (showRegen) BloomPopoverItem(iconRes = R.drawable.ic_bloom_regenerate, label = "Buat ulang") {
+                                menu = false; onRegen()
+                            }
                         }
                     }
                 }
@@ -270,7 +280,7 @@ private fun UserFileChip(att: Attachment) {
             .background(p.surface).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Description, contentDescription = null, tint = p.muted, modifier = Modifier.size(16.dp))
+        Icon(ImageVector.vectorResource(R.drawable.ic_bloom_document), contentDescription = null, tint = p.muted, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f, fill = false)) {
             Text(
@@ -351,13 +361,10 @@ fun CodeBlock(code: String, lang: String) {
                 fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                "Salin", color = Color(0xFFA9B9FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                    clipboard.setText(AnnotatedString(code))
-                    Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
-                }.padding(horizontal = 8.dp, vertical = 5.dp)
-            )
+            CopyCodeButton {
+                clipboard.setText(AnnotatedString(code))
+                Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
+            }
         }
         Text(
             code, color = p.codeInk, fontSize = 12.5.sp, lineHeight = 19.sp,
@@ -368,12 +375,26 @@ fun CodeBlock(code: String, lang: String) {
 }
 
 @Composable
-private fun MenuRow(label: String, onClick: () -> Unit) {
-    val p = ai()
-    DropdownMenuItem(
-        text = { Text(label, fontSize = 14.sp, color = p.ink) },
-        onClick = onClick
+private fun CopyCodeButton(onClick: () -> Unit) {
+    val tint = Color(0xFFA9B9FF)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(
+        if (pressed) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+        tween(130), label = "copyCodeBg"
     )
+    val scale by rememberBloomPress(interaction, 0.92f)
+    Row(
+        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(8.dp)).background(bg)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(ImageVector.vectorResource(R.drawable.ic_bloom_copy), contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Salin kode", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 private fun metricLabel(msg: Msg): String {
@@ -395,7 +416,7 @@ private fun ToolPulse() {
         label = "toolAlpha"
     )
     Icon(
-        Icons.Rounded.Search,
+        ImageVector.vectorResource(R.drawable.ic_bloom_search),
         contentDescription = null,
         tint = p.accent.copy(alpha = alpha),
         modifier = Modifier.size(15.dp)
@@ -425,19 +446,32 @@ fun ImagePreviewDialog(bmp: androidx.compose.ui.graphics.ImageBitmap, name: Stri
                         name, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        "Tutup", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDismiss)
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp)).bloomClickable(pressedScale = 0.92f, onClick = onDismiss)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    ) {
+                        Text("Tutup", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
                 }
             }
+            val closeInteraction = remember { MutableInteractionSource() }
+            val closePressed by closeInteraction.collectIsPressedAsState()
+            val closeBg by animateColorAsState(
+                if (closePressed) Color.Black.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.45f),
+                tween(140), label = "previewCloseBg"
+            )
+            val closeScale by rememberBloomPress(closeInteraction, 0.85f)
             Box(
-                Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f)).clickable(onClick = onDismiss),
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp)
+                    .graphicsLayer { scaleX = closeScale; scaleY = closeScale }
+                    .clip(CircleShape).background(closeBg)
+                    .clickable(interactionSource = closeInteraction, indication = null, onClick = onDismiss),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_bloom_close), contentDescription = "Tutup",
+                    tint = Color.White, modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
