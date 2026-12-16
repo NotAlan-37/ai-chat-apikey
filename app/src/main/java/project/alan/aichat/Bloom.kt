@@ -1,7 +1,11 @@
 package project.alan.aichat
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -10,11 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -43,37 +42,24 @@ fun BloomBlob(
     glowColor: Color = ai().accent,
     animate: Boolean = true
 ) {
-    // Keep phase when activity changes: braking must not reset the petals.
-    var phase by remember { mutableStateOf(0.18f) }
-    var speed by remember { mutableStateOf(0f) }
-    LaunchedEffect(animate, thinking) {
-        val targetSpeed = if (thinking) 1f / 2.4f else 1f / 6.2f
-        val startingSpeed = speed
-        var previous = withFrameNanos { it }
-        val started = previous
-        while (animate || speed > 0f) {
-            withFrameNanos { now ->
-                val elapsed = (now - started) / 1_000_000_000f
-                val dt = (now - previous) / 1_000_000_000f
-                if (animate) {
-                    speed = targetSpeed
-                    phase = (phase + targetSpeed * dt.coerceAtMost(0.05f)) % 1f
-                } else {
-                    // Integrate linear deceleration exactly; stop after 500 ms.
-                    val from = ((previous - started) / 1_000_000_000f).coerceIn(0f, 0.5f)
-                    val to = elapsed.coerceIn(0f, 0.5f)
-                    phase = (phase + startingSpeed * ((to - from) - (to * to - from * from))) % 1f
-                    speed = startingSpeed * (1f - elapsed / 0.5f).coerceIn(0f, 1f)
-                }
-                previous = now
-            }
-        }
-    }
+    // Animasi fase memakai rememberInfiniteTransition agar mengikuti kebijakan
+    // animasi (mis. berhenti di test) dan tidak membuat loop frame manual.
+    val infinite = rememberInfiniteTransition(label = "bloom")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (thinking) 2400 else 6200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "phase"
+    )
+    val progress = if (animate) phase else 0.18f
     val glowStrength by animateFloatAsState(
         if (thinking && animate) 1f else 0f,
         tween(500, easing = LinearEasing), label = "bloomGlow"
     )
-    val glowAlpha = glowStrength * (0.20f + 0.10f * sin(phase * 4f * PI.toFloat()))
+    val glowAlpha = glowStrength * (0.20f + 0.10f * sin(progress * 4f * PI.toFloat()))
 
     Box(modifier, contentAlignment = Alignment.Center) {
         if (glowStrength > 0f) {
@@ -87,7 +73,7 @@ fun BloomBlob(
             )
         }
         Canvas(Modifier.matchParentSize()) {
-            drawPath(buildBloomPath(phase), color)
+            drawPath(buildBloomPath(progress), color)
         }
     }
 }
