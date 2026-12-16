@@ -104,7 +104,7 @@ fun MessageItem(
                         detectTapGestures(onLongPress = { menu = true })
                     }
                 ) {
-                    Column(Modifier.padding(if (shown.isBlank()) 7.dp else 8.dp)) {
+                    Column(Modifier.padding(if (shown.isBlank()) 8.dp else 10.dp)) {
                         val imgs = msg.atts.filter { it.isImage }
                         val files = msg.atts.filterNot { it.isImage }
                         if (imgs.isNotEmpty()) {
@@ -141,7 +141,7 @@ fun MessageItem(
                         for (att in files) UserFileChip(att)
                         if (shown.isNotBlank()) {
                             Text(
-                                shown, fontSize = 15.5.sp, lineHeight = 23.sp, color = p.ink,
+                                shown, fontSize = 15.sp, lineHeight = 22.sp, color = p.ink,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
@@ -178,14 +178,9 @@ fun MessageItem(
         else -> {
             Column(Modifier.fillMaxWidth().then(modifier)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(p.accentSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accent, modifier = Modifier.size(14.dp))
-                    }
+                    BloomAvatar(size = 24.dp, thinking = isStreamingLast)
                     Spacer(Modifier.width(8.dp))
-                    Text(providerName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(providerName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.weight(1f))
                     if (msg.genMs > 0 && !isStreamingLast) {
                         Text(metricLabel(msg), fontSize = 10.5.sp, color = p.muted)
@@ -235,7 +230,7 @@ fun MessageItem(
                         displayPieces(msg.content, isStreamingLast)
                     }
                     SelectionContainer {
-                        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             for (piece in pieces) {
                                 key(piece.index, piece.kind) {
                                     PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }

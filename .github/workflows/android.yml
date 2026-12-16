@@ -75,8 +75,8 @@ jobs:
           for f in $(find app/build/outputs/apk -name "*.apk"); do
             base=$(basename "$f")
             case "$base" in
-              app-release.apk) cp "$f" "out/AIchat-${VER}-release.apk" ;;
-              app-debug.apk)   cp "$f" "out/AIchat-${VER}-debug.apk" ;;
+              app-release.apk) cp "$f" "out/bloom-${VER}-release.apk" ;;
+              app-debug.apk)   cp "$f" "out/bloom-${VER}-debug.apk" ;;
               *)               cp "$f" out/ ;;
             esac
           done
@@ -93,9 +93,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.7.0
-          name: AI Chat v0.7.0
-          body: "AI Chat 0.7.0 — Tanda tangan APK baru (kunci lama tidak dipakai lagi) dan data pribadi dibersihkan. Uninstall 0.6.x dulu, karena Android menolak update dengan kunci berbeda dan data lama tidak terbawa."
+          tag_name: v0.8.0
+          name: bloom v0.8.0
+          body: "bloom 0.8.0 — Wajah baru: blob hidup, komposer pill, bottom sheet model, riwayat berlapis, dan ikon bloom. Semua fitur lama tetap: gambar persisten, AI latar belakang, markdown lengkap, widget stabil, update dalam app."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           make_latest: true

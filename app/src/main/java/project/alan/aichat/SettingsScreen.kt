@@ -106,8 +106,13 @@ fun SettingsScreen(state: ChatState) {
                             Spacer(Modifier.height(2.dp))
                             Text("Rendah = konsisten, tinggi = kreatif", fontSize = 12.sp, color = p.muted)
                         }
-                        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(p.fill).padding(horizontal = 9.dp, vertical = 4.dp)) {
-                            Text(String.format(Locale.US, "%.1f", state.temperature), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                        val tempMood = when {
+                            state.temperature <= 0.35f -> "Akurat"
+                            state.temperature <= 0.75f -> "Seimbang"
+                            else -> "Kreatif"
+                        }
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(p.accentSoft).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                            Text(tempMood + " · " + String.format(Locale.US, "%.1f", state.temperature), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
                         }
                     }
                     Slider(
@@ -261,7 +266,7 @@ fun SettingsScreen(state: ChatState) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "AI Chat " + versionName + " · dibuat untuk dipakai sendiri",
+                    "bloom " + versionName + " · dibuat untuk dipakai sendiri",
                     fontSize = 11.5.sp, color = p.muted,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center

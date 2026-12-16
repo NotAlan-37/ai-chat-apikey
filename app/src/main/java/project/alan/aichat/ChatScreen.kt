@@ -5,8 +5,14 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,6 +23,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -223,29 +232,32 @@ private fun SetupPromptDialog(state: ChatState) {
 @Composable
 private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
     val p = ai()
-    Surface(color = p.bg) {
+    Surface(color = p.bg.copy(alpha = 0.96f)) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().height(58.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CircleIconButton(Icons.Rounded.Menu, "Riwayat chat", onClick = onHistory)
+            CircleIconButton(Icons.Rounded.Menu, "Riwayat chat", size = 38.dp, onClick = onHistory)
             Row(
-                Modifier.weight(1f).padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(50))
+                Modifier.weight(1f).padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onModels)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                BloomAvatar(size = 22.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    state.provider().name + " · " + state.model,
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    state.model.ifBlank { state.provider().name },
+                    fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(Modifier.width(3.dp))
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Pilih model", tint = p.muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(2.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Pilih model", tint = p.muted, modifier = Modifier.size(19.dp))
             }
-            CircleIconButton(Icons.Rounded.Add, "Chat baru", onClick = { state.newChat() })
-            CircleIconButton(Icons.Rounded.Settings, "Pengaturan", onClick = onSettings)
+            Spacer(Modifier.weight(0.15f))
+            CircleIconButton(Icons.Rounded.Add, "Chat baru", size = 38.dp, onClick = { state.newChat() })
+            CircleIconButton(Icons.Rounded.Settings, "Pengaturan", size = 38.dp, onClick = onSettings)
         }
     }
 }
@@ -255,48 +267,72 @@ private data class Suggestion(val title: String, val prompt: String)
 @Composable
 private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
     val p = ai()
-    val suggestions = listOf(
-        Suggestion("Ringkas artikel panjang jadi 5 poin", "Ringkas artikel berikut jadi 5 poin penting."),
-        Suggestion("Buat kode JavaScript hitung jumlah kata", "Buat kode JavaScript untuk menghitung jumlah kata dalam teks."),
-        Suggestion("Draf email izin tidak masuk kerja", "Buatkan draf email izin tidak masuk kerja yang sopan."),
-        Suggestion("5 ide konten untuk kedai kopi", "Beri 5 ide konten media sosial untuk kedai kopi kecil.")
+    val transition = rememberInfiniteTransition(label = "greet")
+    val titleColor by transition.animateColor(
+        initialValue = p.ink,
+        targetValue = p.accent,
+        animationSpec = infiniteRepeatable(tween(2800), RepeatMode.Reverse),
+        label = "greetColor"
     )
+    val suggestions = remember {
+        listOf(
+            Suggestion("Ringkas artikel panjang\njadi 5 poin", "Ringkas artikel berikut jadi 5 poin penting."),
+            Suggestion("Buat kode JavaScript\nhitung jumlah kata", "Buat kode JavaScript untuk menghitung jumlah kata dalam teks."),
+            Suggestion("Draf email izin\ntidak masuk kerja", "Buatkan draf email izin tidak masuk kerja yang sopan."),
+            Suggestion("5 ide konten untuk\nkedai kopi", "Beri 5 ide konten media sosial untuk kedai kopi kecil.")
+        )
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 12.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Halo, " + state.userNameTxt.ifBlank { "kamu" }, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, color = p.ink, letterSpacing = (-0.6).sp)
+        BloomBlob(Modifier.size(112.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Halo, " + state.userNameTxt.ifBlank { "kamu" },
+            fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
+            color = titleColor, letterSpacing = (-0.8).sp, textAlign = TextAlign.Center
+        )
         Spacer(Modifier.height(6.dp))
-        Text("Mau mulai dari mana hari ini?", fontSize = 15.5.sp, color = p.muted)
+        Text("Mau mulai dari mana hari ini?", fontSize = 16.5.sp, color = p.muted, textAlign = TextAlign.Center)
 
         if (state.provider().requiresKey && state.apiKey.isBlank()) {
             Spacer(Modifier.height(20.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.accentSoft).padding(14.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.accentSoft).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(p.surface), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(p.surface), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Key, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Belum ada API key", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = p.accentInk)
-                    Text("Atur dulu untuk mulai chat", fontSize = 12.sp, color = p.accentInk.copy(alpha = 0.75f))
+                    Text("Belum ada API key", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.accentInk)
+                    Text("Atur dulu untuk mulai chat", fontSize = 12.sp, color = p.accentInk.copy(alpha = 0.72f))
                 }
-                TextButton(onClick = { state.go("settings") }) {
-                    Text("Atur", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = p.accent)
+                Box(
+                    Modifier.clip(RoundedCornerShape(50)).background(p.accent).clickable { state.go("settings") }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text("Atur", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-        Text("COBA MULAI DENGAN", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = p.muted)
+        Spacer(Modifier.height(26.dp))
+        Text(
+            "COBA MULAI DENGAN", fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = 1.0.sp, color = p.muted, modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(10.dp))
 
+        var i = 0
         for (row in suggestions.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (s in row) {
-                    SuggestionCard(s, Modifier.weight(1f)) { onSuggestion(s.prompt) }
+                    SuggestionCard(s, i, Modifier.weight(1f)) { onSuggestion(s.prompt) }
+                    i++
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -305,18 +341,33 @@ private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestionCard(s: Suggestion, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SuggestionCard(s: Suggestion, index: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = ai()
-    Surface(
-        color = p.surface,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, p.hair),
-        modifier = modifier.height(102.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(index) { delay(index * 45L); visible = true }
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(380), label = "cardAlpha")
+    val lift by animateFloatAsState(if (visible) 0f else 14f, tween(420), label = "cardLift")
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.955f else 1f, tween(120), label = "cardPress")
+    val cardColor by animateColorAsState(if (pressed) p.accentSoft else p.fill, tween(160), label = "cardColor")
+    Box(
+        modifier.heightIn(min = 108.dp).graphicsLayer {
+            this.alpha = alpha
+            translationY = lift
+            scaleX = scale
+            scaleY = scale
+        }.clip(RoundedCornerShape(18.dp)).background(cardColor)
+            .clickable(interactionSource = press, indication = null, onClick = onClick),
     ) {
-        Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(s.title, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text("↗", fontSize = 13.sp, color = p.accent, modifier = Modifier.align(Alignment.End))
+        Column(Modifier.fillMaxWidth().heightIn(min = 108.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                s.title, fontSize = 13.8.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis
+            )
+            Text("↗", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.accent, modifier = Modifier.align(Alignment.End))
         }
     }
 }
@@ -378,8 +429,8 @@ private fun Composer(state: ChatState) {
         Surface(
             color = p.surface,
             shape = RoundedCornerShape(28.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
-            modifier = Modifier.fillMaxWidth().shadow(if (p.dark) 0.dp else 12.dp, RoundedCornerShape(28.dp), clip = false)
+            border = androidx.compose.foundation.BorderStroke(if (focused) 1.5.dp else 1.dp, borderColor),
+            modifier = Modifier.fillMaxWidth().shadow(if (focused) 16.dp else if (p.dark) 0.dp else 8.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = p.accent.copy(alpha = 0.22f), spotColor = p.accent.copy(alpha = 0.22f))
         ) {
             Column {
                 if (state.attachments.isNotEmpty()) {
@@ -407,7 +458,7 @@ private fun Composer(state: ChatState) {
                 ) {
                     Icon(
                         Icons.Rounded.Add, contentDescription = "Lampirkan foto atau file",
-                        tint = p.ink, modifier = Modifier.size(21.dp)
+                        tint = if (showAttach) p.accent else p.ink2, modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -456,24 +507,28 @@ private fun Composer(state: ChatState) {
         }
     }
 
-    if (showAttach) {
-        AttachSheet(
-            onDismiss = { showAttach = false },
-            onCamera = {
-                showAttach = false
-                val u = Attachments.cameraUri(context)
-                cameraUri = u
-                takePicture.launch(u)
-            },
-            onGallery = {
-                showAttach = false
-                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onDocument = {
-                showAttach = false
-                pickDoc.launch(arrayOf("text/*", "application/json", "application/xml", "application/javascript", "application/pdf"))
+        if (showAttach) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AttachOption("Kamera", Icons.Rounded.CameraAlt, Modifier.weight(1f)) {
+                    showAttach = false
+                    val u = Attachments.cameraUri(context)
+                    cameraUri = u
+                    takePicture.launch(u)
+                }
+                AttachOption("Album", Icons.Rounded.PhotoLibrary, Modifier.weight(1f)) {
+                    showAttach = false
+                    pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                AttachOption("Dokumen", Icons.Rounded.Description, Modifier.weight(1f)) {
+                    showAttach = false
+                    pickDoc.launch(arrayOf("text/*", "application/json", "application/xml", "application/javascript", "application/pdf"))
+                }
             }
-        )
+        }
     }
 }
 
@@ -483,9 +538,9 @@ private fun AttachPreview(att: Attachment, onRemove: () -> Unit) {
     if (att.isImage) {
         val bmp = remember(att.id) { attachmentThumb(att, 240) }
         var preview by remember(att.id) { mutableStateOf(false) }
-        Box(Modifier.size(56.dp)) {
+        Box(Modifier.size(40.dp)) {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(p.fill)
+                Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(p.fill)
                     .clickable { preview = true },
                 contentAlignment = Alignment.Center
             ) {
@@ -501,7 +556,7 @@ private fun AttachPreview(att: Attachment, onRemove: () -> Unit) {
                 }
             }
             Box(
-                Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(p.ink.copy(alpha = 0.72f))
+                Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(17.dp).clip(CircleShape).background(p.ink.copy(alpha = 0.78f))
                     .clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center
             ) {
@@ -600,53 +655,72 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = p.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 16.dp)) {
-            Text("Model", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.ink)
-            Spacer(Modifier.height(6.dp))
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 38.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(p.fill2))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(state.provider().name.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = p.muted)
+            Spacer(Modifier.height(3.dp))
+            Text("Pilih model", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.ink, letterSpacing = (-0.3).sp)
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 330.dp)) {
                 for (prov in state.providers()) {
                     val vis = prov.visibleModels()
                     if (vis.isEmpty()) continue
                     item(key = "h_" + prov.id) {
                         Text(
-                            prov.name.uppercase(),
-                            fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp,
-                            color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                            prov.name,
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = p.muted, modifier = Modifier.padding(top = 10.dp, bottom = 5.dp, start = 4.dp)
                         )
                     }
                     items(vis, key = { "m_" + prov.id + "_" + it.name }) { m ->
                         val selected = prov.id == state.providerId && m.name == state.model
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) p.accentSoft else p.surface)
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) p.accentSoft else p.fill)
                                 .clickable { state.selectModel(prov.id, m.name); onDismiss() }
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(if (selected) p.accent else p.surface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check, contentDescription = null,
+                                    tint = if (selected) Color.White else p.muted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 m.name, fontSize = 14.5.sp, color = if (selected) p.accentInk else p.ink,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
-                            if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("TINGKAT PENALARAN", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = p.muted)
+            Text("TINGKAT PENALARAN", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, color = p.muted)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.fill).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 LevelChip("Rendah", state.thinkingLevel == "low", Modifier.weight(1f)) { state.setThinking("low") }
                 LevelChip("Sedang", state.thinkingLevel == "medium", Modifier.weight(1f)) { state.setThinking("medium") }
                 LevelChip("Tinggi", state.thinkingLevel == "high", Modifier.weight(1f)) { state.setThinking("high") }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { onDismiss(); state.go("settings") }) {
-                    Text("Atur provider", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
+                    Text("Atur provider", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.accent)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Tutup", color = p.muted) }
@@ -658,15 +732,17 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
 @Composable
 private fun LevelChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = ai()
+    val bg by animateColorAsState(if (selected) p.surface else Color.Transparent, tween(180), label = "levelBg")
+    val sc by animateFloatAsState(if (selected) 1f else 0.96f, tween(160), label = "levelScale")
     Box(
-        modifier.height(40.dp).clip(RoundedCornerShape(50))
-            .background(if (selected) p.accent else p.fill)
+        modifier.height(36.dp).graphicsLayer { scaleX = sc; scaleY = sc }
+            .clip(RoundedCornerShape(50)).background(bg)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Color.White else p.ink2
+            label, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) p.accent else p.muted
         )
     }
 }

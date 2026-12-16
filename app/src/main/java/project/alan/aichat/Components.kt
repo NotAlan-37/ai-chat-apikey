@@ -14,6 +14,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,11 +82,21 @@ fun CircleIconButton(
     size: Dp = 40.dp
 ) {
     val p = ai()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(120), label = "iconPress")
     Box(
         Modifier
             .size(size)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -95,7 +110,7 @@ fun CircleIconButton(
 @Composable
 fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
     val p = ai()
-    val scale by animateFloatAsState(if (enabled || streaming) 1f else 0.92f, tween(150), label = "sendScale")
+    val scale by animateFloatAsState(if (enabled || streaming) 1f else 0.94f, tween(150), label = "sendScale")
     val bg = when {
         streaming -> p.ink
         enabled -> p.accent
@@ -103,19 +118,33 @@ fun SendButton(enabled: Boolean, streaming: Boolean, onClick: () -> Unit) {
     }
     Box(
         Modifier
-            .size(36.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(CircleShape)
+            .size(38.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = if (enabled || streaming) 9.dp.toPx() else 0f
+                shape = CircleShape
+                clip = true
+                spotShadowColor = p.accent
+                ambientShadowColor = p.accent
+            }
             .background(bg)
             .clickable(enabled = enabled || streaming, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
+        if (streaming) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(34.dp),
+                color = Color.White.copy(alpha = 0.55f),
+                strokeWidth = 1.4.dp
+            )
+        }
         Crossfade(targetState = streaming, animationSpec = tween(160), label = "sendIcon") { stop ->
             Icon(
                 if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                 contentDescription = if (stop) "Hentikan jawaban" else "Kirim pesan",
                 tint = if (enabled || streaming) Color.White else p.muted,
-                modifier = Modifier.size(if (stop) 15.dp else 19.dp)
+                modifier = Modifier.size(if (stop) 13.dp else 20.dp)
             )
         }
     }
@@ -151,7 +180,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
         text.uppercase(),
         fontSize = 11.5.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.9.sp,
+        letterSpacing = 1.0.sp,
         color = p.muted,
         modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp)
     )
@@ -193,7 +222,7 @@ fun NavRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    title, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     color = if (danger) p.err else p.ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -297,7 +326,7 @@ fun AiTextField(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = colors,
         visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),

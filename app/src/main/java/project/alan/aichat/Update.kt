@@ -305,7 +305,7 @@ class UpdateService : Service() {
         val n = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Update " + version + " siap dipasang")
-            .setContentText("Buka AI Chat untuk memasang")
+            .setContentText("Buka bloom untuk memasang")
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -327,7 +327,7 @@ class UpdateService : Service() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL, "Pembaruan aplikasi", NotificationManager.IMPORTANCE_LOW)
-            ch.description = "Unduhan update AI Chat"
+            ch.description = "Unduhan update bloom"
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
         }
     }
