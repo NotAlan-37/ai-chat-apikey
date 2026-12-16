@@ -529,11 +529,7 @@ private fun AddProviderDialog(state: ChatState, onDismiss: () -> Unit, onAdded: 
                                 Modifier.size(17.dp).clip(CircleShape).background(circleBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.6f),
-                                    exit = fadeOut(tween(100)) + scaleOut(tween(100))
-                                ) {
+                                if (selected) {
                                     Icon(ImageVector.vectorResource(R.drawable.ic_bloom_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
                                 }
                             }
