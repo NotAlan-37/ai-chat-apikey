@@ -124,7 +124,7 @@ private fun ProviderList(state: ChatState, onOpen: (String) -> Unit) {
                 val addInteraction = remember { MutableInteractionSource() }
                 val addPressed by addInteraction.collectIsPressedAsState()
                 val addBg by animateColorAsState(if (addPressed) p.fill else Color.Transparent, tween(140), label = "addProviderBg")
-                val addScale by rememberBloomPress(addInteraction, 0.985f)
+                val addScale = rememberBloomPress(addInteraction, 0.985f)
                 Row(
                     Modifier.fillMaxWidth().graphicsLayer { scaleX = addScale; scaleY = addScale }
                         .background(addBg)
@@ -156,7 +156,7 @@ private fun ProviderRow(prov: ProviderConfig, selected: Boolean, showDivider: Bo
     val pressed by interaction.collectIsPressedAsState()
     val rowBg by animateColorAsState(if (pressed) p.fill else Color.Transparent, tween(140), label = "providerRowBg")
     val avatarBg by animateColorAsState(if (selected) p.accentSoft else p.fill, tween(180), label = "providerAvatarBg")
-    val scale by rememberBloomPress(interaction, 0.985f)
+    val scale = rememberBloomPress(interaction, 0.985f)
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
@@ -351,7 +351,7 @@ private fun ModelRow(
     val removeInteraction = remember { MutableInteractionSource() }
     val removePressed by removeInteraction.collectIsPressedAsState()
     val removeBg by animateColorAsState(if (removePressed) p.errBg else Color.Transparent, tween(140), label = "removeModelBg")
-    val removeScale by rememberBloomPress(removeInteraction, 0.85f)
+    val removeScale = rememberBloomPress(removeInteraction, 0.85f)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -464,7 +464,7 @@ private fun TypeDialog(current: String, onDismiss: () -> Unit, onPick: (String) 
                         if (selected) p.accentSoft else if (pressed) p.fill else Color.Transparent,
                         tween(160), label = "typeDialogBg"
                     )
-                    val rowScale by rememberBloomPress(interaction, 0.98f)
+                    val rowScale = rememberBloomPress(interaction, 0.98f)
                     Row(
                         Modifier.fillMaxWidth().graphicsLayer { scaleX = rowScale; scaleY = rowScale }
                             .clip(RoundedCornerShape(12.dp)).background(bg)
@@ -517,7 +517,7 @@ private fun AddProviderDialog(state: ChatState, onDismiss: () -> Unit, onAdded: 
                             tween(160), label = "addTypeBg"
                         )
                         val circleBg by animateColorAsState(if (selected) p.accent else p.fill, tween(160), label = "addTypeCircle")
-                        val rowScale by rememberBloomPress(interaction, 0.98f)
+                        val rowScale = rememberBloomPress(interaction, 0.98f)
                         Row(
                             Modifier.fillMaxWidth().graphicsLayer { scaleX = rowScale; scaleY = rowScale }
                                 .clip(RoundedCornerShape(10.dp)).background(bg)

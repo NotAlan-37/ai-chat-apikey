@@ -503,7 +503,7 @@ class ChatState(val store: Store) : ViewModel() {
         }
         for (c in conversations) collect(c.messages)
         for (l in liveLists.values) collect(l)
-        collect(attachments)
+        for (a in attachments) if (a.path.isNotBlank()) out.add(a.path)
         return out
     }
 

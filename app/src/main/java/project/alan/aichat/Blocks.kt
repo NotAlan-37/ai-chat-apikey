@@ -91,7 +91,7 @@ private fun CardIcon(iconRes: Int, desc: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val bg by animateColorAsState(if (pressed) p.fill else Color.Transparent, tween(140), label = "cardIconBg")
-    val scale by rememberBloomPress(interaction, 0.88f)
+    val scale = rememberBloomPress(interaction, 0.88f)
     Box(
         Modifier.size(32.dp).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(9.dp))
@@ -122,7 +122,7 @@ private fun CodeAction(
         tween(130), label = "codeActionBg"
     )
     val rotation by animateFloatAsState(rotateDeg, tween(200), label = "codeActionRotation")
-    val scale by rememberBloomPress(interaction, 0.93f)
+    val scale = rememberBloomPress(interaction, 0.93f)
     Row(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation }
             .clip(RoundedCornerShape(8.dp))

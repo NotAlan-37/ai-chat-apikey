@@ -190,7 +190,7 @@ fun MessageItem(
                             if (menuPressed) p.fill else Color.Transparent,
                             tween(140), label = "answerMenuBg"
                         )
-                        val menuScale by rememberBloomPress(menuInteraction, 0.86f)
+                        val menuScale = rememberBloomPress(menuInteraction, 0.86f)
                         Box(
                             Modifier.size(28.dp).graphicsLayer { scaleX = menuScale; scaleY = menuScale }
                                 .clip(CircleShape).background(menuBg)
@@ -383,7 +383,7 @@ private fun CopyCodeButton(onClick: () -> Unit) {
         if (pressed) Color.White.copy(alpha = 0.10f) else Color.Transparent,
         tween(130), label = "copyCodeBg"
     )
-    val scale by rememberBloomPress(interaction, 0.92f)
+    val scale = rememberBloomPress(interaction, 0.92f)
     Row(
         Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(8.dp)).background(bg)
@@ -460,7 +460,7 @@ fun ImagePreviewDialog(bmp: androidx.compose.ui.graphics.ImageBitmap, name: Stri
                 if (closePressed) Color.Black.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.45f),
                 tween(140), label = "previewCloseBg"
             )
-            val closeScale by rememberBloomPress(closeInteraction, 0.85f)
+            val closeScale = rememberBloomPress(closeInteraction, 0.85f)
             Box(
                 Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp)
                     .graphicsLayer { scaleX = closeScale; scaleY = closeScale }

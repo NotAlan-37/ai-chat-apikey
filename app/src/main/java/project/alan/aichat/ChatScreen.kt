@@ -212,11 +212,7 @@ private fun SetupPromptDialog(state: ChatState) {
                         Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(checkBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AnimatedVisibility(
-                            visible = dontShow,
-                            enter = fadeIn(tween(120)) + scaleIn(tween(160)),
-                            exit = fadeOut(tween(100)) + scaleOut(tween(120))
-                        ) {
+                        if (dontShow) {
                             Icon(ImageVector.vectorResource(R.drawable.ic_bloom_check), contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                         }
                     }
@@ -763,11 +759,7 @@ fun ModelPickerDialog(state: ChatState, onDismiss: () -> Unit) {
                                 Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(checkBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = fadeIn(tween(140)) + scaleIn(tween(180)),
-                                    exit = fadeOut(tween(100)) + scaleOut(tween(120))
-                                ) {
+                                if (selected) {
                                     Icon(
                                         ImageVector.vectorResource(R.drawable.ic_bloom_check),
                                         contentDescription = "Model aktif",

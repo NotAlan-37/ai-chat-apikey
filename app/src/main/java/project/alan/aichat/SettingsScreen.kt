@@ -379,11 +379,7 @@ private fun ThinkingDialog(state: ChatState, onDismiss: () -> Unit) {
                             Text(item.second, fontSize = 11.5.sp, color = p.muted)
                         }
                         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                            AnimatedVisibility(
-                                visible = selected,
-                                enter = fadeIn(tween(120)) + scaleIn(tween(160)),
-                                exit = fadeOut(tween(100)) + scaleOut(tween(120))
-                            ) {
+                            if (selected) {
                                 Icon(
                                     ImageVector.vectorResource(R.drawable.ic_bloom_check),
                                     contentDescription = "Dipilih",
