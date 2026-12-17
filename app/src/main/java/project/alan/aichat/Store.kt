@@ -87,6 +87,18 @@ object Providers {
 
     fun byId(id: String): ProviderConfig = list.firstOrNull { it.id == id } ?: list.firstOrNull() ?: fallback
 
+    const val FREE_PROVIDER_ID = "pollinations"
+    const val FREE_PROVIDER_NAME = "Pollinations (Gratis • Tanpa Key)"
+    const val FREE_PROVIDER_BASE = "https://text.pollinations.ai/openai"
+    val FREE_MODELS = listOf("openai", "openai-large", "openai-fast")
+
+    /** Provider gratis bawaan (tanpa API key). Pollinations OpenAI-compatible. */
+    fun freeProvider(base: String = FREE_PROVIDER_BASE): ProviderConfig {
+        val c = ProviderConfig(FREE_PROVIDER_ID, FREE_PROVIDER_NAME, base, "openai-compatible", false)
+        for (m in FREE_MODELS) c.models.add(ModelConfig(m))
+        return c
+    }
+
     fun replaceAll(items: List<ProviderConfig>) {
         list.clear()
         list.addAll(items)
@@ -99,6 +111,7 @@ object Providers {
             return c
         }
         return mutableListOf(
+            freeProvider(baseOf(FREE_PROVIDER_ID, FREE_PROVIDER_BASE)),
             make("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "openai"),
             make("openai", "OpenAI", "https://api.openai.com/v1", "openai"),
             make("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini"),
@@ -200,6 +213,9 @@ class Store(context: Context) {
     private val appCtx = context.applicationContext
     private val prefs = appCtx.getSharedPreferences("aichat_store", Context.MODE_PRIVATE)
 
+    /** Memori lokal dua lapis (SQLite bawaan Android). */
+    val memory: MemoryStore by lazy { MemoryStore(appCtx) }
+
     /** Base64 gambar; dibaca ulang dari berkas kalau sesi sudah berganti. */
     fun imageBase64(a: Attachment): String {
         if (a.base64.isNotBlank()) return a.base64
@@ -239,12 +255,13 @@ class Store(context: Context) {
     }
 
     var activeProvider: String
-        get() = prefs.getString("active_provider", "deepseek") ?: "deepseek"
+        get() = prefs.getString("active_provider", Providers.FREE_PROVIDER_ID) ?: Providers.FREE_PROVIDER_ID
         set(v) { prefs.edit().putString("active_provider", v).apply() }
 
     // ---------- provider & model (v2) ----------
     fun loadProviders(): MutableList<ProviderConfig> {
         val raw = prefs.getString("providers_v2", "") ?: ""
+        val activeMissing = !prefs.contains("active_provider")
         val out = mutableListOf<ProviderConfig>()
         if (raw.isNotBlank()) {
             try {
@@ -282,9 +299,18 @@ class Store(context: Context) {
             out.addAll(Providers.defaults { id, def -> getBase(id, def) })
             for (c in out) {
                 val saved = getModel(c.id, "")
-                if (saved.isNotBlank()) c.models.add(ModelConfig(saved))
+                if (saved.isNotBlank() && c.models.none { it.name == saved }) c.models.add(ModelConfig(saved))
             }
             saveProviders(out)
+            // Pengguna baru: langsung aktifkan provider gratis tanpa API key.
+            if (activeMissing) prefs.edit().putString("active_provider", Providers.FREE_PROVIDER_ID).apply()
+        } else {
+            // Pengguna lama: tambahkan Pollinations tanpa mengubah provider yang sedang dipakai.
+            if (out.none { it.id == Providers.FREE_PROVIDER_ID }) {
+                out.add(0, Providers.freeProvider(getBase(Providers.FREE_PROVIDER_ID, Providers.FREE_PROVIDER_BASE)))
+                saveProviders(out)
+            }
+            if (activeMissing) prefs.edit().putString("active_provider", "deepseek").apply()
         }
         return out
     }
@@ -361,6 +387,40 @@ class Store(context: Context) {
         get() = prefs.getBoolean("streaming", true)
         set(v) { prefs.edit().putBoolean("streaming", v).apply() }
 
+    /** Fade-in halus per kata saat streaming (sub-menu Animasi streaming). */
+    var streamAnim: Boolean
+        get() = prefs.getBoolean("stream_anim", true)
+        set(v) { prefs.edit().putBoolean("stream_anim", v).apply() }
+
+    /** Mode gulir tombol ke bawah: true = Instant scroll, false = Scroll biasa. */
+    var instantScroll: Boolean
+        get() = prefs.getBoolean("instant_scroll", true)
+        set(v) { prefs.edit().putBoolean("instant_scroll", v).apply() }
+
+    /** Motion blur untuk Scroll biasa (OFF). */
+    var blurOff: Boolean
+        get() = prefs.getBoolean("blur_off", true)
+        set(v) { prefs.edit().putBoolean("blur_off", v).apply() }
+
+    /** Motion blur untuk Instant scroll (ON). */
+    var blurOn: Boolean
+        get() = prefs.getBoolean("blur_on", true)
+        set(v) { prefs.edit().putBoolean("blur_on", v).apply() }
+
+    // ---------- progres unduhan pembaruan (dibaca UI dari service) ----------
+    var updateDownloading: Boolean
+        get() = prefs.getBoolean("update_downloading", false)
+        set(v) { prefs.edit().putBoolean("update_downloading", v).apply() }
+
+    /** -1 = tidak ada unduhan, 0..100 = persen. */
+    var updateProgress: Int
+        get() = prefs.getInt("update_progress", -1)
+        set(v) { prefs.edit().putInt("update_progress", v).apply() }
+
+    var updateDownVersion: String
+        get() = prefs.getString("update_down_version", "") ?: ""
+        set(v) { prefs.edit().putString("update_down_version", v).apply() }
+
     /** "system" | "light" | "dark" */
     var themeMode: String
         get() = prefs.getString("theme_mode", "system") ?: "system"
@@ -396,6 +456,57 @@ class Store(context: Context) {
     var allowWebSearch: Boolean
         get() = prefs.getBoolean("allow_web_search", true)
         set(v) { prefs.edit().putBoolean("allow_web_search", v).apply() }
+
+    // ---------- tools / function calling ----------
+    var allowGithub: Boolean
+        get() = prefs.getBoolean("allow_github", true)
+        set(v) { prefs.edit().putBoolean("allow_github", v).apply() }
+
+    var allowWebReader: Boolean
+        get() = prefs.getBoolean("allow_web_reader", true)
+        set(v) { prefs.edit().putBoolean("allow_web_reader", v).apply() }
+
+    var allowSocial: Boolean
+        get() = prefs.getBoolean("allow_social", true)
+        set(v) { prefs.edit().putBoolean("allow_social", v).apply() }
+
+    var allowMemory: Boolean
+        get() = prefs.getBoolean("allow_memory", true)
+        set(v) { prefs.edit().putBoolean("allow_memory", v).apply() }
+
+    /** Endpoint crawler video sosial opsional (mis. server yt-dlp / Apify / Remote MCP). */
+    var socialEndpoint: String
+        get() = prefs.getString("social_endpoint", "") ?: ""
+        set(v) { prefs.edit().putString("social_endpoint", v.trim()).apply() }
+
+    /** Token/API key opsional untuk endpoint crawler sosial. */
+    var socialToken: String
+        get() = prefs.getString("social_token", "") ?: ""
+        set(v) { prefs.edit().putString("social_token", v.trim()).apply() }
+
+    // Cache daftar file GitHub (TTL 20 menit) disimpan di SharedPreferences supaya hemat kuota API.
+    fun getGithubCache(key: String): Pair<String, String>? {
+        val raw = prefs.getString("ghcache_" + key, "") ?: ""
+        if (raw.isBlank()) return null
+        return try {
+            val o = JSONObject(raw)
+            val age = System.currentTimeMillis() - o.optLong("ts", 0L)
+            if (age > 20 * 60 * 1000L) return null
+            val branch = o.optString("branch", "")
+            val data = o.optString("data", "")
+            if (data.isBlank()) null else branch to data
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun putGithubCache(key: String, branch: String, data: String) {
+        val o = JSONObject()
+            .put("ts", System.currentTimeMillis())
+            .put("branch", branch)
+            .put("data", data)
+        prefs.edit().putString("ghcache_" + key, o.toString()).apply()
+    }
 
     private fun parseAtts(arr: JSONArray?): List<Attachment> {
         if (arr == null) return emptyList()
@@ -566,6 +677,7 @@ class Store(context: Context) {
         saveGeneration.incrementAndGet()
         flushSaves()
         prefs.edit().clear().apply()
+        memory.wipe()
         pruneAttachmentFiles(emptySet())
     }
 

@@ -171,6 +171,8 @@ fun MessageItem(
             }
         }
         else -> {
+            val fadeOn = isStreamingLast && state.streamingOn && state.streamAnim
+            val streamFade = rememberStreamFade(msg.id, msg.content, fadeOn)
             Column(Modifier.fillMaxWidth().then(modifier)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BloomAvatar(size = 24.dp, thinking = isStreamingLast, animate = isStreamingLast)
@@ -242,9 +244,14 @@ fun MessageItem(
                     }
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            for (piece in pieces) {
+                            val lastPiece = pieces.lastIndex
+                            for ((pi, piece) in pieces.withIndex()) {
                                 key(piece.index, piece.kind) {
-                                    PieceView(piece, msg.id, state) { pc, id -> onOpenArtifact(pc, id) }
+                                    PieceView(
+                                        piece, msg.id, state,
+                                        onOpen = { pc, id -> onOpenArtifact(pc, id) },
+                                        fade = if (pi == lastPiece) streamFade else null
+                                    )
                                 }
                             }
                         }
@@ -263,9 +270,9 @@ fun MessageItem(
 }
 
 @Composable
-fun PieceView(piece: Piece, msgId: String, state: ChatState, onOpen: (Piece, String) -> Unit) {
+fun PieceView(piece: Piece, msgId: String, state: ChatState, onOpen: (Piece, String) -> Unit, fade: StreamFade? = null) {
     when (piece.kind) {
-        PieceKind.TEXT -> TextBlock(piece.body)
+        PieceKind.TEXT -> TextBlock(piece.body, fade)
         PieceKind.CODE -> CodeBlock(piece.body, piece.lang)
         PieceKind.BLOB -> BlobCard(piece)
         PieceKind.HTML -> HtmlCanvasCard(piece, onOpen = { onOpen(piece, msgId) })
@@ -339,8 +346,8 @@ fun MiniMarkdown(text: String) {
 }
 
 @Composable
-fun TextBlock(segment: String) {
-    MdView(segment)
+fun TextBlock(segment: String, fade: StreamFade? = null) {
+    MdView(segment, fade)
 }
 
 fun inlineAnnotated(line: String, codeBg: Color, ink: Color, linkColor: Color = ink): AnnotatedString =

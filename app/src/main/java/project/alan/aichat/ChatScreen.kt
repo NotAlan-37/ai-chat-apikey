@@ -1,15 +1,17 @@
 package project.alan.aichat
 
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColor
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -17,13 +19,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,6 +42,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,12 +83,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -87,12 +102,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,6 +125,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun ChatScreen(state: ChatState) {
@@ -114,9 +137,128 @@ fun ChatScreen(state: ChatState) {
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val last = state.messages.lastOrNull()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val scrollAnim = remember { ScrollAnimState() }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var autoFollow by remember { mutableStateOf(true) }
+    val itemSizes = remember { mutableStateMapOf<String, Int>() }
+    val spacingPx = with(density) { 12.dp.toPx() }
+    val fallbackPx = with(density) { 96.dp.toPx() }
+    val thresholdPx = with(density) { ScrollV2.showThresholdPx.dp.toPx() }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+
+    // Perkiraan jarak dari dasar daftar (item 0) memakai tinggi item yang pernah terukur.
+    val distancePx by remember {
+        derivedStateOf {
+            val msgs = state.messages
+            val size = msgs.size
+            if (size == 0) return@derivedStateOf 0f
+            val info = listState.layoutInfo
+            if (info.totalItemsCount == 0) return@derivedStateOf 0f
+            val firstIdx = listState.firstVisibleItemIndex.coerceIn(0, size - 1)
+            val offset = listState.firstVisibleItemScrollOffset.toFloat()
+            if (firstIdx == 0) return@derivedStateOf offset
+            var knownSum = 0f
+            var known = 0
+            var total = offset
+            for (i in 0 until firstIdx) {
+                val m = msgs.getOrNull(size - 1 - i) ?: continue
+                val h = itemSizes[m.id]
+                if (h != null) {
+                    total += h
+                    knownSum += h
+                    known++
+                }
+            }
+            val unknown = firstIdx - known
+            val avg = if (known > 0) knownSum / known else fallbackPx
+            total + unknown * avg + firstIdx * spacingPx
+        }
+    }
+    val showScrollDown by remember {
+        derivedStateOf {
+            state.messages.isNotEmpty() && distancePx > thresholdPx && !scrollAnim.running
+        }
+    }
+
+    LaunchedEffect(state.convId) {
+        autoFollow = true
+        itemSizes.clear()
+    }
     // Item 0 stays at the bottom as it grows. Only jump for a new message/session.
     LaunchedEffect(state.convId, last?.id) {
-        if (last != null) listState.scrollToItem(0)
+        if (last != null) {
+            autoFollow = true
+            scrollJob?.cancel()
+            listState.scrollToItem(0)
+        }
+    }
+    // Auto-follow streaming: reverseLayout sudah jangkar item 0 di bawah; pastikan tetap di dasar.
+    val streamLen = if (state.streaming) last?.content?.length ?: 0 else 0
+    LaunchedEffect(state.streaming, streamLen, autoFollow, last?.id) {
+        if (!state.streaming || !autoFollow || last?.role != "assistant" || scrollAnim.running) return@LaunchedEffect
+        try {
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.scrollToItem(0)
+            }
+        } catch (e: CancellationException) {
+        }
+    }
+    // Pengguna geser ke atas: auto-scroll berhenti. Kembali ke dasar: auto-scroll lanjut.
+    LaunchedEffect(dragged, distancePx, listState.isScrollInProgress) {
+        if (!scrollAnim.running) {
+            if (dragged && distancePx > 8f) autoFollow = false
+            if (distancePx <= 2f) autoFollow = true
+        }
+    }
+    // Scroll biasa (OFF) dibatalkan saat pengguna menyentuh/menggeser; Instant scroll (ON) tidak.
+    LaunchedEffect(dragged) {
+        if (dragged && scrollAnim.running && !scrollAnim.instant && ScrollV2.allowCancelOff) {
+            scrollJob?.cancel()
+        }
+    }
+
+    fun startScrollToBottom() {
+        if (scrollAnim.running) return
+        val dist = distancePx
+        if (dist <= 1f) {
+            autoFollow = true
+            return
+        }
+        scrollJob?.cancel()
+        autoFollow = false
+        val instantMode = state.instantScrollOn
+        val blurOff = state.blurOffOn
+        val blurOn = state.blurOnOn
+        val plan = ScrollV2.plan(dist, instantMode, density.density)
+        scrollJob = scope.launch {
+            scrollAnim.begin(instantMode)
+            var lastTravel = 0f
+            try {
+                val startNanos = withFrameNanos { it }
+                while (true) {
+                    val now = withFrameNanos { it }
+                    val tMs = ((now - startNanos) / 1_000_000f).coerceAtMost(plan.durationMs)
+                    val target = plan.travelAt(tMs)
+                    val delta = target - lastTravel
+                    if (delta > 0.01f) {
+                        // reverseLayout: menuju item 0 (bawah) = scrollBy negatif.
+                        val consumed = listState.scrollBy(-delta)
+                        lastTravel += -consumed
+                    }
+                    val blur = ScrollV2.blurRadiusDp(plan, tMs, blurOff, blurOn)
+                    scrollAnim.update(if (plan.durationMs > 0f) tMs / plan.durationMs else 1f, blur)
+                    if (tMs >= plan.durationMs) break
+                }
+                listState.scrollToItem(0)
+                autoFollow = true
+            } catch (e: CancellationException) {
+                // Scroll biasa dibatalkan pengguna: blur direset di finally, posisi tetap.
+            } finally {
+                scrollAnim.stop()
+            }
+        }
     }
 
     Column(
@@ -131,33 +273,79 @@ fun ChatScreen(state: ChatState) {
             onSettings = { state.go("settings") }
         )
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        if (ev.type == PointerEventType.Press) {
+                            if (scrollAnim.running && !scrollAnim.instant && ScrollV2.allowCancelOff) {
+                                scrollJob?.cancel()
+                            }
+                        }
+                    }
+                }
+            }
+        ) {
             if (state.messages.isEmpty()) {
                 EmptyState(state = state, onSuggestion = { state.sendText(it) })
             } else {
-                LazyColumn(
-                    state = listState,
-                    reverseLayout = true,
-                    modifier = Modifier.align(Alignment.Center).widthIn(max = 768.dp).fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)
-                ) {
-                    items(state.messages.asReversed(), key = { it.id }) { msg ->
-                        EnteringMessage {
-                            MessageItem(
-                                msg = msg,
-                                state = state,
-                                isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
-                                showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
-                                onRegen = { state.regenerate() },
-                                onEdit = { state.startEdit(msg) },
-                                onRevert = { state.revertTo(msg) },
-                                onRegenerateAt = { state.regenerateAt(msg.id) },
-                                onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
-                                modifier = Modifier
-                            )
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            val r = scrollAnim.blurDp
+                            renderEffect = if (r > 0.02f) ScrollV2.verticalBlur(r.dp.toPx()) else null
                         }
                     }
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        reverseLayout = true,
+                        userScrollEnabled = !(scrollAnim.running && scrollAnim.instant),
+                        modifier = Modifier.align(Alignment.Center).widthIn(max = 768.dp).fillMaxSize(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top)
+                    ) {
+                        items(state.messages.asReversed(), key = { it.id }) { msg ->
+                            EnteringMessage {
+                                MessageItem(
+                                    msg = msg,
+                                    state = state,
+                                    isStreamingLast = state.streaming && msg.id == last?.id && msg.role == "assistant",
+                                    showRegen = msg.id == last?.id && msg.role == "assistant" && !state.streaming,
+                                    onRegen = { state.regenerate() },
+                                    onEdit = { state.startEdit(msg) },
+                                    onRevert = { state.revertTo(msg) },
+                                    onRegenerateAt = { state.regenerateAt(msg.id) },
+                                    onOpenArtifact = { pc, id -> artifact = Pair(pc, id) },
+                                    modifier = Modifier.onSizeChanged { itemSizes[msg.id] = it.height }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = showScrollDown,
+                enter = fadeIn(tween(ScrollV2.fadeMs)) + slideInVertically(tween(ScrollV2.fadeMs)) { it / 3 } + scaleIn(tween(ScrollV2.fadeMs), initialScale = 0.8f),
+                exit = fadeOut(tween(ScrollV2.fadeMs)) + slideOutVertically(tween(ScrollV2.fadeMs)) { it / 3 } + scaleOut(tween(ScrollV2.fadeMs), targetScale = 0.8f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
+            ) {
+                Box(
+                    Modifier.size(ScrollV2.sizePx.dp)
+                        .shadow(8.dp, CircleShape, clip = false)
+                        .clip(CircleShape).background(p.surface)
+                        .border(1.dp, p.hair, CircleShape)
+                        .graphicsLayer { alpha = ScrollV2.opacity }
+                        .bloomClickable(pressedScale = 0.9f) { startScrollToBottom() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        ImageVector.vectorResource(R.drawable.ic_bloom_chevron_down),
+                        contentDescription = "Gulir ke bawah",
+                        tint = p.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
@@ -249,9 +437,10 @@ private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> 
     val p = ai()
     Surface(color = p.bg.copy(alpha = 0.96f)) {
       Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
+        Column(Modifier.widthIn(max = 768.dp).fillMaxWidth().statusBarsPadding()) {
+        UpdateDownloadBar(state)
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(58.dp).padding(horizontal = 10.dp),
+            Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CircleIconButton(ImageVector.vectorResource(R.drawable.ic_bloom_menu), "Buka riwayat", size = 38.dp, onClick = onHistory)
@@ -282,18 +471,82 @@ private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> 
     }
 }
 
+/** Bar progres unduhan pembaruan yang sangat tipis di atas header + tombol Install di 100%. */
+@Composable
+private fun UpdateDownloadBar(state: ChatState) {
+    val p = ai()
+    val context = LocalContext.current
+    val downloading = state.updateDownloading
+    val pct = state.updateProgress.coerceIn(0, 100)
+    val ready = state.updateReadyVersion.isNotBlank()
+    if (!downloading && !(pct >= 100 && ready)) return
+    val frac by animateFloatAsState(
+        targetValue = if (pct >= 100) 1f else pct / 100f,
+        animationSpec = tween(180),
+        label = "updateProgress"
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 3.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(50)).background(p.fill)
+        ) {
+            Box(
+                Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight()
+                    .clip(RoundedCornerShape(50)).background(p.accent)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (pct >= 100) "100%" else pct.toString() + "%",
+            fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = p.muted, fontFamily = AiFonts.mono
+        )
+        if (pct >= 100) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50)).background(p.accent)
+                    .bloomClickable(pressedScale = 0.94f) { Updates.install(context) }
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text("Install", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    }
+}
+
 private data class Suggestion(val title: String, val prompt: String)
 
 @Composable
 private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
     val p = ai()
     val transition = rememberInfiniteTransition(label = "greet")
-    val titleColor by transition.animateColor(
-        initialValue = p.ink,
-        targetValue = p.accent,
-        animationSpec = infiniteRepeatable(tween(2800), RepeatMode.Reverse),
-        label = "greetColor"
+    // Kilau yang menyapu teks seperti prototype: posisi gradien bergerak 100% -> 0% -> 100%
+    // dalam 3.8 dtk dengan ease-in-out, jadi seolah cahaya berjalan di atas huruf.
+    val sweep by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1900, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "greetSweep"
     )
+    var titleWidth by remember { mutableStateOf(0) }
+    val titleBrush = run {
+        val w = titleWidth.toFloat().takeIf { it > 0f } ?: 520f
+        val tile = w * 2.5f
+        val startX = w - tile + sweep * tile
+        Brush.linearGradient(
+            0.00f to p.ink,
+            0.35f to p.ink,
+            0.50f to p.accent,
+            0.65f to p.ink,
+            1.00f to p.ink,
+            start = Offset(startX, 0f),
+            end = Offset(startX + tile, tile * 0.12f)
+        )
+    }
     val suggestions = remember {
         listOf(
             Suggestion("Ringkas artikel panjang\njadi 5 poin", "Ringkas artikel berikut jadi 5 poin penting."),
@@ -315,8 +568,13 @@ private fun EmptyState(state: ChatState, onSuggestion: (String) -> Unit) {
         Spacer(Modifier.height(14.dp))
         Text(
             "Halo, " + state.userNameTxt.ifBlank { "kamu" },
-            fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, fontFamily = AiFonts.display,
-            color = titleColor, letterSpacing = (-0.75).sp, textAlign = TextAlign.Center
+            style = TextStyle(
+                brush = titleBrush,
+                fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, fontFamily = AiFonts.display,
+                letterSpacing = (-0.75).sp
+            ),
+            textAlign = TextAlign.Center,
+            onTextLayout = { titleWidth = it.size.width }
         )
         Spacer(Modifier.height(6.dp))
         Text("Mau mulai dari mana hari ini?", fontSize = 15.sp, color = p.muted, textAlign = TextAlign.Center)
@@ -861,13 +1119,43 @@ private fun ReasoningPill(state: ChatState) {
         animationSpec = tween(400, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
         label = "plasmaAura"
     )
-    val pulse by rememberInfiniteTransition(label = "plasmaPulse").animateFloat(
-        initialValue = 0.82f,
+    val flow = rememberInfiniteTransition(label = "plasmaFlow")
+    val phaseA by flow.animateFloat(
+        initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2000), RepeatMode.Reverse),
-        label = "plasmaPulseValue"
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart),
+        label = "auroraPhaseA"
     )
-    val activeText = if (high) Color(0xFF09090B) else if (p.dark) p.ink else Color(0xFF09090B)
+    val phaseB by flow.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(7600, easing = LinearEasing), RepeatMode.Restart),
+        label = "auroraPhaseB"
+    )
+    val pulse by flow.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "plasmaPulse"
+    )
+
+    // Ledakan plasma sekali saat pengguna memilih Tinggi (atau mengetuk ulang Tinggi).
+    val burst = remember { Animatable(0f) }
+    var prevVisual by remember { mutableStateOf(visual) }
+    var burstNonce by remember { mutableStateOf(0) }
+    LaunchedEffect(visual) {
+        if (visual == 2 && prevVisual != 2) burstNonce++
+        prevVisual = visual
+    }
+    LaunchedEffect(burstNonce) {
+        if (burstNonce > 0) {
+            burst.snapTo(0f)
+            burst.animateTo(1f, tween(1000, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)))
+        }
+    }
 
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50))
@@ -875,40 +1163,147 @@ private fun ReasoningPill(state: ChatState) {
     ) {
         val trackWidth = maxWidth
         val segW = (trackWidth - 8.dp) / 3
-        // Layer A: plasma aura behind the active pill (only visible for Tinggi).
-        Box(
+
+        // Layer A: medan plasma + pita aurora yang mengalir terus-menerus (hanya terlihat saat Tinggi).
+        Canvas(
             Modifier.matchParentSize().graphicsLayer {
                 alpha = aura * pulse
-                val s = 0.94f + 0.06f * aura
+                val s = 0.97f + 0.03f * aura
                 scaleX = s
                 scaleY = s
             }
         ) {
-            Box(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(trackWidth * 0.37f)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF2563EB),
-                                Color(0xFF3B82F6),
-                                p.plasma,
-                                p.plasmaPurple
-                            )
-                        )
-                    )
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val twoPi = (PI * 2.0).toFloat()
+            val a = phaseA * twoPi
+            val b = phaseB * twoPi
+
+            // Dasar plasma biru-ungu.
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color(0xFF0B1B4D),
+                    0.30f to Color(0xFF1D4ED8),
+                    0.62f to Color(0xFF2563EB),
+                    0.84f to Color(0xFF7C3AED),
+                    1f to Color(0xFF9333EA),
+                    startX = 0f,
+                    endX = w
+                )
             )
-            Box(
-                Modifier.align(Alignment.CenterStart).fillMaxHeight()
-                    .width(trackWidth * 0.36f).offset(x = trackWidth * 0.34f)
-                    .blur(7.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color(0x733B82F6), Color(0xFF2563EB))
-                        )
-                    )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color(0x553B82F6),
+                    0.45f to Color.Transparent,
+                    1f to Color(0x664C1D95),
+                    startY = 0f,
+                    endY = h
+                )
             )
+
+            // Pita aurora: gelombang tertutup yang bergerak mulus dan loop tanpa patah.
+            fun ribbon(
+                phase: Float,
+                cycles: Float,
+                yBase: Float,
+                amp: Float,
+                thick: Float,
+                cTop: Color,
+                cBottom: Color,
+                alpha: Float
+            ) {
+                val path = Path()
+                val steps = 40
+                val x0 = w * 0.16f
+                val span = w - x0
+                for (i in 0..steps) {
+                    val t = i / steps.toFloat()
+                    val x = x0 + span * t
+                    val y = h * yBase +
+                        sin(t * 6.2f * cycles + phase) * h * amp +
+                        sin(t * 11.7f * cycles - phase * 1.3f + 0.8f) * h * amp * 0.34f
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                for (i in steps downTo 0) {
+                    val t = i / steps.toFloat()
+                    val x = x0 + span * t
+                    val y2 = h * (yBase + thick) +
+                        sin(t * 5.1f * cycles - phase * 0.85f + 1.9f) * h * amp * 0.8f
+                    path.lineTo(x, y2)
+                }
+                path.close()
+                drawPath(
+                    path = path,
+                    brush = Brush.linearGradient(
+                        0f to cTop.copy(alpha = 0f),
+                        0.28f to cTop.copy(alpha = 0.20f * alpha),
+                        0.55f to cTop.copy(alpha = 0.72f * alpha),
+                        1f to cBottom.copy(alpha = alpha),
+                        start = Offset(x0, 0f),
+                        end = Offset(w, 0f)
+                    )
+                )
+            }
+
+            ribbon(a, 1f, 0.18f, 0.20f, 0.34f, Color(0xFF60A5FA), Color(0xFF3B82F6), 0.85f)
+            ribbon(-b * 2f + 0.9f, 1.35f, 0.50f, 0.22f, 0.36f, Color(0xFFA78BFA), Color(0xFF7C3AED), 0.78f)
+            ribbon(a * 2f + 2.1f, 0.85f, 0.34f, 0.16f, 0.28f, Color(0xFF7DD3FC), Color(0xFFE879F9), 0.62f)
+            ribbon(-a + b + 3.7f, 1.6f, 0.62f, 0.14f, 0.30f, Color(0xFF93C5FD), Color(0xFFC084FC), 0.55f)
+
+            // Kilau inti tipis yang menyapu berlawanan arah.
+            val core = Path()
+            val x0c = w * 0.30f
+            val stepsC = 36
+            for (i in 0..stepsC) {
+                val t = i / stepsC.toFloat()
+                val x = x0c + (w - x0c) * t
+                val y = h * 0.42f + sin(t * 6.4f + a + 1.2f) * h * 0.26f + sin(t * 10.2f - b) * h * 0.08f
+                if (i == 0) core.moveTo(x, y) else core.lineTo(x, y)
+            }
+            drawPath(
+                path = core,
+                brush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0f),
+                    0.45f to Color.White.copy(alpha = 0.10f),
+                    0.78f to Color.White.copy(alpha = 0.62f),
+                    1f to Color(0xFFF5D0FE).copy(alpha = 0.85f),
+                    start = Offset(x0c, 0f),
+                    end = Offset(w, 0f)
+                ),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Bola plasma kecil yang melayang mengikuti arus.
+            for (i in 0 until 6) {
+                val speed = if (i % 2 == 0) 1f else -1f
+                val raw = phaseA * speed + b + i * 0.173f
+                val t = ((raw % 1f) + 1f) % 1f
+                // Ombak balik: 0 -> 1 -> 0 tanpa lompatan saat loop berulang.
+                val sway = 0.5f - 0.5f * cos(t * twoPi)
+                val x = w * (0.42f + 0.58f * sway)
+                val y = h * (0.5f + 0.34f * sin(t * twoPi * 2f + i * 1.9f + a * 0.6f))
+                val r = h * (0.10f + 0.05f * (0.5f + 0.5f * sin(i * 2.3f + phaseB * twoPi)))
+                val tint = when (i % 3) {
+                    0 -> Color(0xFFBFDBFE)
+                    1 -> Color(0xFFE9D5FF)
+                    else -> Color(0xFFA5F3FC)
+                }
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = 0.9f),
+                        0.35f to tint.copy(alpha = 0.7f),
+                        1f to tint.copy(alpha = 0f),
+                        center = Offset(x, y),
+                        radius = r * 2.2f
+                    ),
+                    radius = r * 2.2f,
+                    center = Offset(x, y)
+                )
+            }
         }
-        // Layer B: sliding active pill inside the 4dp track padding.
+
+        // Layer B: kapsul aktif yang meluncur di dalam padding 4dp.
         Box(Modifier.matchParentSize().padding(4.dp)) {
             val offsetX by animateDpAsState(
                 targetValue = segW * visual.toFloat(),
@@ -916,42 +1311,139 @@ private fun ReasoningPill(state: ChatState) {
                 label = "pillSlide"
             )
             val pillShape = RoundedCornerShape(50)
+            val blueBloom = Brush.linearGradient(
+                colors = listOf(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF1D4ED8)),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+            val highPill = Brush.linearGradient(
+                0f to Color.White,
+                0.38f to Color.White,
+                0.85f to Color(0xFFFCE7F3),
+                1f to Color(0xFFF5D0FE),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+            val pillShadow = if (high) {
+                Modifier.shadow(5.dp, pillShape, clip = false, ambientColor = Color(0x333B82F6), spotColor = Color(0x402563EB))
+            } else {
+                Modifier.shadow(6.dp, pillShape, clip = false, ambientColor = Color(0x663B82F6), spotColor = Color(0x732563EB))
+            }
             Box(
                 Modifier.offset(x = offsetX).width(segW).fillMaxHeight()
-                    .shadow(3.dp, pillShape, clip = false, ambientColor = Color(0x140F172A), spotColor = Color(0x140F172A))
+                    .then(pillShadow)
                     .clip(pillShape)
+                    .background(if (high) highPill else blueBloom)
                     .then(
-                        if (high) {
-                            Modifier.background(
-                                Brush.linearGradient(
-                                    0f to Color.White,
-                                    0.38f to Color.White,
-                                    0.85f to p.blush,
-                                    1f to p.plasmaPink,
-                                    start = Offset.Zero,
-                                    end = Offset.Infinite
-                                )
+                        if (high) Modifier else Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0f))
                             )
-                        } else {
-                            Modifier.background(if (p.dark) p.fill2 else Color.White)
-                        }
+                        )
                     )
             )
         }
+
+        // Lapisan ledakan plasma: kilatan radial, cincin kejut, dan percikan (di atas kapsul).
+        Canvas(Modifier.matchParentSize()) {
+            val t = burst.value
+            val w = size.width
+            val h = size.height
+            if (t <= 0f || t >= 1f || w <= 0f) return@Canvas
+            val origin = Offset(w * (5f / 6f), h * 0.5f)
+            val maxR = maxOf(w, h) * 0.72f
+
+            // Inti kilatan.
+            val flashR = h * (0.5f + 1.4f * t)
+            val flashA = (1f - t) * (1f - t)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to Color.White.copy(alpha = 0.95f * flashA),
+                    0.32f to Color(0xFF93C5FD).copy(alpha = 0.85f * flashA),
+                    0.64f to Color(0xFF8B5CF6).copy(alpha = 0.55f * flashA),
+                    1f to Color(0xFF8B5CF6).copy(alpha = 0f),
+                    center = origin,
+                    radius = flashR
+                ),
+                radius = flashR,
+                center = origin
+            )
+
+            // Cincin gelombang kejut.
+            val ringR = h * 0.2f + maxR * 1.15f * t
+            val ringA = (1f - t) * (1f - t)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.75f * ringA),
+                radius = ringR,
+                center = origin,
+                style = Stroke(width = 3.2.dp.toPx() * (1f - t) + 0.4.dp.toPx())
+            )
+            drawCircle(
+                color = Color(0xFFC4B5FD).copy(alpha = 0.45f * ringA),
+                radius = ringR * 0.82f,
+                center = origin,
+                style = Stroke(width = 1.8.dp.toPx() * (1f - t) + 0.3.dp.toPx())
+            )
+
+            // Percikan plasma yang menyebar ke segala arah.
+            val ease = 1f - (1f - t) * (1f - t) * (1f - t)
+            val sparkColors = listOf(
+                Color.White, Color(0xFFBFDBFE), Color(0xFFC4B5FD), Color(0xFFF0ABFC), Color(0xFF7DD3FC)
+            )
+            val sparkA = ((1f - t) * (1f - t)).coerceIn(0f, 1f)
+            for (i in 0 until 26) {
+                val seed = ((i + 1) * 0.6180339f) % 1f
+                val jitter = ((i * 37) % 11) / 11f
+                val angle = i * (PI * 2.0 / 26.0).toFloat() + jitter * 0.22f
+                val reach = maxR * (0.28f + 0.62f * seed)
+                val dist = reach * ease
+                val tail = 0.62f + 0.25f * seed
+                val cx = cos(angle)
+                val sy = sin(angle) * 0.72f
+                val col = sparkColors[i % sparkColors.size]
+                drawLine(
+                    color = col.copy(alpha = 0.85f * sparkA),
+                    start = Offset(origin.x + cx * dist * tail, origin.y + sy * dist * tail),
+                    end = Offset(origin.x + cx * dist, origin.y + sy * dist),
+                    strokeWidth = 2.4.dp.toPx() * (1f - t) + 0.6.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = col.copy(alpha = 0.95f * sparkA),
+                    radius = 1.9.dp.toPx() * (1f - t) + 0.35.dp.toPx(),
+                    center = Offset(origin.x + cx * dist, origin.y + sy * dist)
+                )
+            }
+        }
+
+        // Layer C: label yang bisa diketuk.
         Row(Modifier.matchParentSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             levels.forEachIndexed { i, (value, label) ->
                 val active = visual == i
                 val interaction = remember { MutableInteractionSource() }
+                val labelColor by animateColorAsState(
+                    targetValue = when {
+                        high && active -> Color(0xFF09090B)
+                        high -> Color.White.copy(alpha = 0.90f)
+                        active -> Color.White
+                        else -> p.ink.copy(alpha = 0.72f)
+                    },
+                    animationSpec = tween(240),
+                    label = "reasoningLabel"
+                )
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
-                        .clickable(interactionSource = interaction, indication = null) { state.setThinking(value) },
+                        .clickable(interactionSource = interaction, indication = null) {
+                            if (value == "high" && visual == 2) burstNonce++
+                            state.setThinking(value)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         label,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) activeText else p.ink.copy(alpha = 0.78f)
+                        color = labelColor
                     )
                 }
             }

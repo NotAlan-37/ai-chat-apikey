@@ -323,12 +323,19 @@ private fun alignOf(a: Int): TextAlign = when (a) {
 }
 
 @Composable
-fun MdView(segment: String) {
+fun MdView(segment: String, fade: StreamFade? = null) {
     val p = ai()
     val refs = remember(segment) { mutableMapOf<String, String>() }
     val blocks = remember(segment) { parseMd(segment, refs) }
+    val fadeOn = fade != null && fade.batches.isNotEmpty()
+    val lastFadeIdx = if (fadeOn) blocks.indexOfLast {
+        it is Blk.Paragraph || it is Blk.Heading || it is Blk.Bullet ||
+            it is Blk.Numbered || it is Blk.Quote || it is Blk.FootnoteDef
+    } else -1
     Column {
-        for (b in blocks) {
+        for ((bi, b) in blocks.withIndex()) {
+            val fl = if (bi == lastFadeIdx) fade else null
+            val now = if (fl != null) fl.tick else 0L
             when (b) {
                 is Blk.Gap -> Spacer(Modifier.height(7.dp))
                 is Blk.Heading -> {
@@ -349,7 +356,7 @@ fun MdView(segment: String) {
                         else -> 20.sp
                     }
                     Text(
-                        mdInline(b.text, p.fill, p.ink, p.accent, refs),
+                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
                         fontSize = size,
                         lineHeight = lh,
                         fontWeight = FontWeight.Bold,
@@ -360,7 +367,7 @@ fun MdView(segment: String) {
                 }
                 is Blk.Paragraph -> Box {
                     Text(
-                        mdInline(b.text, p.fill, p.ink, p.accent, refs),
+                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
                         fontSize = 15.sp,
                         lineHeight = 24.3.sp,
                         color = p.ink,
@@ -382,7 +389,7 @@ fun MdView(segment: String) {
                     Spacer(Modifier.width(9.dp))
                     Box(Modifier.weight(1f)) {
                         Text(
-                            mdInline(b.text, p.fill, p.ink, p.accent, refs),
+                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
@@ -396,7 +403,7 @@ fun MdView(segment: String) {
                     )
                     Box(Modifier.weight(1f)) {
                         Text(
-                            mdInline(b.text, p.fill, p.ink, p.accent, refs),
+                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
@@ -409,7 +416,7 @@ fun MdView(segment: String) {
                     Spacer(Modifier.width(11.dp))
                     Box(Modifier.weight(1f)) {
                         Text(
-                            mdInline(b.text, p.fill, p.ink2, p.accent, refs),
+                            fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink2
                         )
                     }
@@ -437,7 +444,7 @@ fun MdView(segment: String) {
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp)
                     )
                     Text(
-                        mdInline(b.text, p.fill, p.ink2, p.accent, refs),
+                        fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now),
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = p.muted, modifier = Modifier.weight(1f)
                     )
                 }

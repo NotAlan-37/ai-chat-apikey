@@ -271,7 +271,16 @@ class UpdateService : Service() {
         const val EXTRA_VERSION = "version"
         const val EXTRA_NOTES = "notes"
         const val EXTRA_OPEN_UPDATE = "open_update"
+        const val EXTRA_PROGRESS = "progress"
+        const val EXTRA_DOWNLOADING = "downloading"
         const val ACTION_DOWNLOADED = "project.alan.aichat.action.UPDATE_DOWNLOADED"
+        const val ACTION_PROGRESS = "project.alan.aichat.action.UPDATE_PROGRESS"
+
+        // Hidup selama layanan unduhan berjalan di proses ini. Dipakai UI untuk
+        // membedakan unduhan aktif dari sisa progres lama setelah proses dimatikan.
+        @Volatile
+        private var active = false
+        fun isActive(): Boolean = active
     }
 
     private val jobLock = Any()
@@ -301,6 +310,7 @@ class UpdateService : Service() {
                 jobId = runningJob
             }
         }
+        active = true
         createChannel()
         val nm = NotificationManagerCompat.from(this)
         val start = NotificationCompat.Builder(this, CHANNEL)
@@ -319,7 +329,10 @@ class UpdateService : Service() {
         }
         // Permintaan ganda saat unduhan masih berjalan tidak memulai job baru; tetap
         // panggil startForeground agar permintaan startForegroundService terpenuhi.
-        if (!alreadyRunning) Thread { download(nm, url, version, notes, jobId) }.start()
+        if (!alreadyRunning) {
+            publishProgress(0, true, version)
+            Thread { download(nm, url, version, notes, jobId) }.start()
+        }
         return START_NOT_STICKY
     }
 
@@ -353,8 +366,9 @@ class UpdateService : Service() {
                         val now = System.currentTimeMillis()
                         if (now - last > 700) {
                             last = now
-                            val pct = if (total > 0) ((done * 100) / total).toInt() else 0
+                            val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 99) else 0
                             showProgress(nm, version, pct)
+                            publishProgress(pct, true, version)
                         }
                     }
                 }
@@ -385,9 +399,11 @@ class UpdateService : Service() {
             ok = true
         } catch (e: Exception) {
             failNotification(nm, e.message ?: "Unduhan gagal")
+            publishProgress(-1, false, version)
         }
         if (ok) {
             doneNotification(nm, version)
+            publishProgress(100, false, version)
             runCatching { sendBroadcast(Intent(ACTION_DOWNLOADED).setPackage(packageName)) }
         }
         val stopId = synchronized(jobLock) {
@@ -396,6 +412,27 @@ class UpdateService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         if (stopId > 0) stopSelf(stopId) else stopSelf()
+        synchronized(jobLock) { if (runningJob == 0) active = false }
+    }
+
+    override fun onDestroy() {
+        synchronized(jobLock) { if (runningJob == 0) active = false }
+        super.onDestroy()
+    }
+
+    /** Simpan progres ke Store + broadcast supaya bar progres di atas header ikut hidup. */
+    private fun publishProgress(pct: Int, downloading: Boolean, version: String) {
+        runCatching {
+            val s = Store(this)
+            s.updateProgress = pct
+            s.updateDownloading = downloading
+            if (version.isNotBlank()) s.updateDownVersion = version
+        }
+        val i = Intent(ACTION_PROGRESS).setPackage(packageName)
+            .putExtra(EXTRA_PROGRESS, pct)
+            .putExtra(EXTRA_DOWNLOADING, downloading)
+            .putExtra(EXTRA_VERSION, version)
+        runCatching { sendBroadcast(i) }
     }
 
     private fun showProgress(nm: NotificationManagerCompat, version: String, pct: Int) {
@@ -481,6 +518,7 @@ fun UpdatePrompt(state: ChatState) {
                 if (downloaded) {
                     Updates.install(context)
                 } else {
+                    state.beginUpdateDownload(rel.version)
                     Updates.startDownload(context, rel)
                     Toast.makeText(context, "Mengunduh di latar belakang", Toast.LENGTH_SHORT).show()
                     state.dismissUpdate()

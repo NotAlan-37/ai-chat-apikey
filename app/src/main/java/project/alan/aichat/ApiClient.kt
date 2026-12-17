@@ -17,16 +17,27 @@ class ApiHandle {
     }
 }
 
+/** Panggilan tool dari model (OpenAI-compatible function calling). */
+data class ToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String
+)
+
 /** Satu pesan yang dikirim ke provider. Gambar hanya untuk pesan terakhir. */
 data class ChatMsg(
     val role: String,
     val text: String,
-    val images: List<Pair<String, String>> = emptyList()
+    val images: List<Pair<String, String>> = emptyList(),
+    val toolCalls: List<ToolCall> = emptyList(),
+    val toolCallId: String = ""
 )
 
 object ApiClient {
 
-    fun friendlyError(code: Int, body: String): String {
+    private const val FREE_BUSY = "Mode gratis sedang penuh/limit, coba lagi nanti atau gunakan API key sendiri di Pengaturan."
+
+    fun friendlyError(code: Int, body: String, free: Boolean = false): String {
         val snippet = body.trim().take(240).replace("\n", " ")
         return when (code) {
             400 -> "Permintaan ditolak (400). Mungkin nama model salah." + if (snippet.isNotEmpty()) " " + snippet else ""
@@ -35,7 +46,8 @@ object ApiClient {
             404 -> "Model atau alamat provider tidak ditemukan (404). Periksa nama model dan Base URL."
             411 -> "Server menolak karena panjang body tidak diketahui (411). Coba lagi."
             413 -> "Lampiran terlalu besar (413). Coba gambar yang lebih kecil."
-            429 -> "Kuota atau rate limit tercapai (429). Tunggu sebentar lalu coba lagi."
+            429 -> if (free) FREE_BUSY else "Kuota atau rate limit tercapai (429). Tunggu sebentar lalu coba lagi."
+            503 -> if (free) FREE_BUSY else "Provider sedang bermasalah (503). Coba lagi beberapa saat."
             in 500..599 -> "Provider sedang bermasalah (" + code + "). Coba lagi beberapa saat."
             else -> if (snippet.isNotEmpty()) "HTTP " + code + ": " + snippet else "HTTP " + code
         }
@@ -77,7 +89,22 @@ object ApiClient {
         val arr = JSONArray()
         for (m in messages) {
             val o = JSONObject().put("role", m.role)
-            if (m.images.isEmpty()) {
+            if (m.role == "tool") {
+                o.put("tool_call_id", m.toolCallId)
+                o.put("content", m.text)
+            } else if (m.role == "assistant" && m.toolCalls.isNotEmpty()) {
+                o.put("content", if (m.text.isBlank()) JSONObject.NULL else m.text)
+                val tc = JSONArray()
+                for (c in m.toolCalls) {
+                    tc.put(
+                        JSONObject().put("id", c.id).put("type", "function").put(
+                            "function",
+                            JSONObject().put("name", c.name).put("arguments", c.arguments.ifBlank { "{}" })
+                        )
+                    )
+                }
+                o.put("tool_calls", tc)
+            } else if (m.images.isEmpty()) {
                 o.put("content", m.text)
             } else {
                 val parts = JSONArray()
@@ -136,10 +163,13 @@ object ApiClient {
         onReasoning: (String) -> Unit,
         onUsage: (Int) -> Unit = {},
         onDone: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        tools: JSONArray? = null,
+        onToolCalls: (List<ToolCall>) -> Unit = {}
     ) {
         val anthropic = provider.anthropic
         Thread {
+            val free = provider.id == Providers.FREE_PROVIDER_ID
             var conn: HttpURLConnection? = null
             try {
                 val path = if (anthropic) "/messages" else "/chat/completions"
@@ -174,13 +204,14 @@ object ApiClient {
                 } else {
                     payload.put("messages", openAiMessages(messages))
                     payload.put("temperature", temperature.toDouble())
-                    payload.put("stream_options", JSONObject().put("include_usage", true))
+                    if (!free) payload.put("stream_options", JSONObject().put("include_usage", true))
                     if (thinking != "auto" && provider.reasoning == "effort") {
                         payload.put("reasoning_effort", thinking)
                     }
                     if (thinking != "auto" && provider.id == "gemini") {
                         payload.put("reasoning_effort", thinking)
                     }
+                    if (tools != null && tools.length() > 0) payload.put("tools", tools)
                 }
 
                 c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -189,7 +220,7 @@ object ApiClient {
                 if (code !in 200..299) {
                     val err = runCatching { c.errorStream?.bufferedReader()?.use { r -> r.readText() } ?: "" }
                         .getOrDefault("")
-                    if (!handle.stopped) onError(friendlyError(code, err))
+                    if (!handle.stopped) onError(friendlyError(code, err, free))
                     return@Thread
                 }
 
@@ -203,8 +234,10 @@ object ApiClient {
                         val ut = usageOf(whole, anthropic)
                         if (ut > 0) onUsage(ut)
                         val text = extractFullText(whole, anthropic)
-                        if (!text.isNullOrBlank()) {
-                            onToken(text)
+                        val tcs: List<ToolCall> = if (anthropic) emptyList() else extractToolCalls(whole)
+                        if (!text.isNullOrBlank() || tcs.isNotEmpty()) {
+                            if (!text.isNullOrBlank()) onToken(text)
+                            if (tcs.isNotEmpty()) onToolCalls(tcs)
                             onDone()
                         } else onError(plainError(whole))
                     }
@@ -215,6 +248,7 @@ object ApiClient {
                 var streamErr: String? = null
                 var usedTokens = 0
                 val raw = StringBuilder()
+                val tcAcc = sortedMapOf<Int, ToolAccum>()
                 reader.use { r ->
                     while (true) {
                         val line = r.readLine() ?: break
@@ -243,38 +277,69 @@ object ApiClient {
                             gotText = true
                             onToken(txt)
                         }
+                        for (tc in d.toolCalls) {
+                            val acc = tcAcc.getOrPut(tc.index) { ToolAccum() }
+                            if (!tc.id.isNullOrBlank()) acc.id = tc.id
+                            if (!tc.name.isNullOrBlank() && acc.name.isBlank()) acc.name = tc.name
+                            if (!tc.args.isNullOrEmpty()) acc.args.append(tc.args)
+                        }
                     }
                 }
                 if (usedTokens > 0) onUsage(usedTokens)
+                val toolCalls: List<ToolCall> = tcAcc.values.mapIndexed { i, a ->
+                    ToolCall(
+                        id = a.id.ifBlank { "call_" + i },
+                        name = a.name.trim(),
+                        arguments = a.args.toString().ifBlank { "{}" }
+                    )
+                }.filter { it.name.isNotBlank() }
                 if (!handle.stopped) {
-                    when {
-                        streamErr != null -> onError(streamErr ?: "Provider mengembalikan error.")
-                        sawDone -> {
-                            if (!gotText) {
-                                val rescued = salvage(raw.toString())
-                                if (!rescued.isNullOrBlank()) onToken(rescued)
-                            }
-                            onDone()
-                        }
-                        !gotText -> {
+                    val se = streamErr
+                    if (se != null) {
+                        onError(se)
+                    } else if (toolCalls.isNotEmpty()) {
+                        if (!gotText) {
                             val rescued = salvage(raw.toString())
-                            if (!rescued.isNullOrBlank()) {
-                                onToken(rescued)
-                                onDone()
-                            } else {
-                                val snip = raw.toString().replace("\n", " ").take(160)
-                                onError(
-                                    "Koneksi terputus sebelum provider mengirim jawaban" +
-                                        (if (snip.isBlank()) "." else ". Cuplikan balasan: " + snip)
-                                )
-                            }
+                            if (!rescued.isNullOrBlank()) onToken(rescued)
                         }
-                        else -> onError("Koneksi terputus sebelum jawaban selesai. Jawaban mungkin terpotong.")
+                        onToolCalls(toolCalls)
+                        onDone()
+                    } else {
+                        when {
+                            sawDone -> {
+                                if (!gotText) {
+                                    val rescued = salvage(raw.toString())
+                                    if (!rescued.isNullOrBlank()) onToken(rescued)
+                                }
+                                onDone()
+                            }
+                            !gotText -> {
+                                val rescued = salvage(raw.toString())
+                                if (!rescued.isNullOrBlank()) {
+                                    onToken(rescued)
+                                    onDone()
+                                } else {
+                                    val snip = raw.toString().replace("\n", " ").take(160)
+                                    onError(
+                                        "Koneksi terputus sebelum provider mengirim jawaban" +
+                                            (if (snip.isBlank()) "." else ". Cuplikan balasan: " + snip)
+                                    )
+                                }
+                            }
+                            else -> onError("Koneksi terputus sebelum jawaban selesai. Jawaban mungkin terpotong.")
+                        }
                     }
                 }
             } catch (e: Exception) {
                 if (!handle.stopped) {
-                    onError("Gagal terhubung: " + (e.message ?: "jaringan bermasalah") + ". Periksa internet dan Base URL.")
+                    val msg = e.message ?: ""
+                    if (free && (e is java.net.SocketTimeoutException ||
+                            msg.contains("timed out", true) || msg.contains("timeout", true))
+                    ) {
+                        onError(FREE_BUSY)
+                    } else {
+                        onError("Gagal terhubung: " + (e.message ?: "jaringan bermasalah") + ". Periksa internet dan Base URL.")
+                    }
                 }
             } finally {
                 runCatching { conn?.disconnect() }
@@ -282,7 +347,20 @@ object ApiClient {
         }.start()
     }
 
-    private data class Delta(val text: String?, val reasoning: String?)
+    private class ToolAccum(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+
+    private data class ToolCallDelta(
+        val index: Int,
+        val id: String?,
+        val name: String?,
+        val args: String?
+    )
+
+    private data class Delta(
+        val text: String?,
+        val reasoning: String?,
+        val toolCalls: List<ToolCallDelta> = emptyList()
+    )
 
     private fun parseDelta(data: String, anthropic: Boolean): Delta = runCatching {
         val obj = JSONObject(data)
@@ -308,17 +386,19 @@ object ApiClient {
         val choices = obj.optJSONArray("choices")
         if (choices != null && choices.length() > 0) {
             val c0 = choices.getJSONObject(0)
-            val reason = c0.optJSONObject("delta")?.let { d ->
-                d.optString("reasoning_content", "").ifBlank { d.optString("reasoning", "") }
-            } ?: ""
             val delta = c0.optJSONObject("delta")
             if (delta != null) {
-                return@runCatching Delta(delta.optString("content", ""), reason.ifBlank { null })
+                val reason = jstr(delta, "reasoning_content").ifBlank { jstr(delta, "reasoning") }
+                return@runCatching Delta(
+                    jstr(delta, "content").ifEmpty { null },
+                    reason.ifBlank { null },
+                    parseToolCalls(delta.optJSONArray("tool_calls"))
+                )
             }
             val msg = c0.optJSONObject("message")
             if (msg != null) {
-                val r = msg.optString("reasoning_content", "")
-                return@runCatching Delta(msg.optString("content", ""), r.ifBlank { null })
+                val r = jstr(msg, "reasoning_content")
+                return@runCatching Delta(jstr(msg, "content").ifEmpty { null }, r.ifBlank { null })
             }
         }
         // beberapa gateway mengirim {delta:{...}} langsung
@@ -327,6 +407,43 @@ object ApiClient {
         }
         Delta(null, null)
     }.getOrDefault(Delta(null, null))
+
+    /** Ambil string dengan aman: field JSON null tidak boleh jadi teks "null". */
+    private fun jstr(o: JSONObject?, key: String): String =
+        if (o == null || o.isNull(key)) "" else o.optString(key, "")
+
+    private fun parseToolCalls(arr: JSONArray?): List<ToolCallDelta> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<ToolCallDelta>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val fn = o.optJSONObject("function")
+            val idx = if (o.has("index")) o.optInt("index", i) else i
+            val id = if (o.has("id") && !o.isNull("id")) o.optString("id", "") else null
+            val name = fn?.let { if (it.has("name") && !it.isNull("name")) it.optString("name", "") else null }
+            val args = fn?.let { if (it.has("arguments") && !it.isNull("arguments")) it.optString("arguments", "") else null }
+            out.add(ToolCallDelta(idx, id, name, args))
+        }
+        return out
+    }
+
+    /** Tool call pada balasan non-streaming: choices[0].message.tool_calls. */
+    private fun extractToolCalls(body: String): List<ToolCall> = runCatching {
+        val obj = JSONObject(body)
+        val msg = obj.optJSONArray("choices")?.takeIf { it.length() > 0 }
+            ?.getJSONObject(0)?.optJSONObject("message") ?: return@runCatching emptyList()
+        val arr = msg.optJSONArray("tool_calls") ?: return@runCatching emptyList()
+        val out = mutableListOf<ToolCall>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val fn = o.optJSONObject("function") ?: continue
+            val name = fn.optString("name", "").trim()
+            if (name.isBlank()) continue
+            val args = fn.opt("arguments")?.let { if (it is JSONObject) it.toString() else it.toString() } ?: "{}"
+            out.add(ToolCall(o.optString("id", "call_" + i).ifBlank { "call_" + i }, name, args.ifBlank { "{}" }))
+        }
+        out
+    }.getOrDefault(emptyList())
 
     /** Pesan error yang dikirim provider di dalam event SSE. */
     private fun streamError(data: String): String? = runCatching {
@@ -459,7 +576,8 @@ object ApiClient {
 
     /** Tes koneksi: coba /models; kalau tidak ada, kirim satu token percobaan. */
     fun testConnection(
-        baseUrl: String, apiKey: String, model: String, anthropic: Boolean, callback: (String, Boolean) -> Unit
+        baseUrl: String, apiKey: String, model: String, anthropic: Boolean, callback: (String, Boolean) -> Unit,
+        free: Boolean = false
     ) {
         Thread {
             val started = System.currentTimeMillis()
@@ -499,11 +617,18 @@ object ApiClient {
                 } else {
                     val err = runCatching { c2.errorStream?.bufferedReader()?.use { it.readText() } ?: "" }
                         .getOrDefault("")
-                    callback(friendlyError(code, err), false)
+                    callback(friendlyError(code, err, free), false)
                 }
                 runCatching { c2.disconnect() }
             } catch (e: Exception) {
-                callback("Gagal terhubung: " + (e.message ?: "jaringan bermasalah"), false)
+                val msg = e.message ?: ""
+                if (free && (e is java.net.SocketTimeoutException ||
+                        msg.contains("timed out", true) || msg.contains("timeout", true))
+                ) {
+                    callback(FREE_BUSY, false)
+                } else {
+                    callback("Gagal terhubung: " + (e.message ?: "jaringan bermasalah"), false)
+                }
             }
         }.start()
     }
@@ -520,15 +645,21 @@ object ApiClient {
             var c: HttpURLConnection? = null
             try {
                 val base = provider.baseUrl.trimEnd('/')
-                val url = if (provider.apiType == "gemini")
-                    URL(base + "/models?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
-                else URL(base + "/models")
+                val url = when {
+                    provider.id == Providers.FREE_PROVIDER_ID -> URL("https://text.pollinations.ai/models")
+                    provider.apiType == "gemini" && apiKey.isNotBlank() ->
+                        URL(base + "/models?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
+                    else -> URL(base + "/models")
+                }
                 c = url.openConnection() as HttpURLConnection
                 c.connectTimeout = 15000
                 c.readTimeout = 20000
                 c.setRequestProperty("Accept", "application/json")
-                c.setRequestProperty("Authorization", "Bearer " + apiKey)
-                if (provider.anthropic) {
+                // Jangan kirim Authorization kalau API key kosong (provider gratis tanpa key).
+                if (apiKey.isNotBlank() && provider.apiType != "gemini") {
+                    c.setRequestProperty("Authorization", "Bearer " + apiKey)
+                }
+                if (provider.anthropic && apiKey.isNotBlank()) {
                     c.setRequestProperty("x-api-key", apiKey)
                     c.setRequestProperty("anthropic-version", "2023-06-01")
                 }
@@ -536,18 +667,32 @@ object ApiClient {
                 val body = (if (code in 200..299) c.inputStream else c.errorStream)
                     ?.bufferedReader()?.use { it.readText() } ?: ""
                 if (code !in 200..299) {
-                    callback(emptyList(), "Gagal memuat model (" + code + "). " + body.take(120).replace("\n", " "))
+                    val friendly = friendlyError(code, body, provider.id == Providers.FREE_PROVIDER_ID)
+                    callback(emptyList(), "Gagal memuat model (" + code + "). " + friendly.take(160))
                     return@Thread
                 }
                 val names = mutableListOf<String>()
-                val arr = JSONObject(body).optJSONArray("data") ?: JSONObject(body).optJSONArray("models")
-                if (arr != null) {
+                val trimmed = body.trim()
+                if (trimmed.startsWith("[")) {
+                    val arr = JSONArray(trimmed)
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
-                        var n = o.optString("id", "")
-                        if (n.isBlank()) n = o.optString("name", "")
+                        var n = o.optString("name", "")
+                        if (n.isBlank()) n = o.optString("id", "")
                         if (provider.apiType == "gemini") n = n.removePrefix("models/")
                         if (n.isNotBlank()) names.add(n)
+                    }
+                } else {
+                    val root = JSONObject(trimmed)
+                    val arr = root.optJSONArray("data") ?: root.optJSONArray("models")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            var n = o.optString("id", "")
+                            if (n.isBlank()) n = o.optString("name", "")
+                            if (provider.apiType == "gemini") n = n.removePrefix("models/")
+                            if (n.isNotBlank()) names.add(n)
+                        }
                     }
                 }
                 val out = names.distinct().sorted()
@@ -573,10 +718,12 @@ object ApiClient {
             c.readTimeout = 40000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Authorization", "Bearer " + apiKey)
-            if (anthropic) {
-                c.setRequestProperty("x-api-key", apiKey)
-                c.setRequestProperty("anthropic-version", "2023-06-01")
+            if (apiKey.isNotBlank()) {
+                c.setRequestProperty("Authorization", "Bearer " + apiKey)
+                if (anthropic) {
+                    c.setRequestProperty("x-api-key", apiKey)
+                    c.setRequestProperty("anthropic-version", "2023-06-01")
+                }
             }
             val payload = JSONObject()
                 .put("model", model)
@@ -588,7 +735,7 @@ object ApiClient {
                 ?.bufferedReader()?.use { it.readText() } ?: ""
             val ms = System.currentTimeMillis() - started
             if (code in 200..299) Triple(true, ms, ms.toString() + " ms")
-            else Triple(false, ms, friendlyError(code, text).take(90))
+            else Triple(false, ms, friendlyError(code, text, provider.id == Providers.FREE_PROVIDER_ID).take(90))
         } catch (e: Exception) {
             Triple(false, System.currentTimeMillis() - started, e.message ?: "gagal")
         } finally {

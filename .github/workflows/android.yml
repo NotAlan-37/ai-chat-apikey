@@ -93,8 +93,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.8.5
-          name: bloom v0.8.5
+          tag_name: v0.8.6
+          name: bloom v0.8.6
           body: "bloom 0.8.5 — Mengikuti BYOK AI Chat Design System & Style Guide: Bloom 6 kelopak kanonik 70° (diam 42°/s, berpikir 109.2°/s, melambat 500 ms ke 70°), Reasoning Pill plasma dua lapis untuk Tinggi (350 ms/400 ms), font Plus Jakarta Sans + Inter + JetBrains Mono, kanvas #F9F9FB dan layout baca maks 768 px, komposer mengambang radius 26 px dengan focus ring, kartu kode hairline, serta animasi masuk pesan 320 ms."
           files: out/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}

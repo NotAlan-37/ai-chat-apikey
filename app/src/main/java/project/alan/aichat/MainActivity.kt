@@ -80,17 +80,28 @@ fun AiApp(store: Store, resumeTick: Int = 0, openUpdateTick: Int = 0) {
     LaunchedEffect(openUpdateTick) {
         if (openUpdateTick > 0) vm.showReadyUpdate()
     }
-    // Saat unduhan selesai ketika app sedang terbuka, dialog pasang langsung muncul.
+    // Progres unduhan pembaruan tampil di bar atas header; selesai = tombol Install.
     DisposableEffect(context) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context?, intent: Intent?) {
-                if (intent?.action == UpdateService.ACTION_DOWNLOADED) vm.showReadyUpdate()
+                when (intent?.action) {
+                    UpdateService.ACTION_DOWNLOADED -> vm.refreshUpdateState()
+                    UpdateService.ACTION_PROGRESS -> vm.onUpdateProgress(
+                        intent.getStringExtra(UpdateService.EXTRA_VERSION) ?: "",
+                        intent.getIntExtra(UpdateService.EXTRA_PROGRESS, -1),
+                        intent.getBooleanExtra(UpdateService.EXTRA_DOWNLOADING, false)
+                    )
+                }
             }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(UpdateService.ACTION_DOWNLOADED)
+            addAction(UpdateService.ACTION_PROGRESS)
         }
         androidx.core.content.ContextCompat.registerReceiver(
             context,
             receiver,
-            android.content.IntentFilter(UpdateService.ACTION_DOWNLOADED),
+            filter,
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
@@ -116,6 +127,7 @@ fun AiApp(store: Store, resumeTick: Int = 0, openUpdateTick: Int = 0) {
             when (screen) {
                 "settings" -> SettingsScreen(vm)
                 "providers" -> ProvidersScreen(vm)
+                "memory" -> MemoryScreen(vm)
                 else -> ChatScreen(vm)
             }
         }

@@ -3,6 +3,7 @@ package project.alan.aichat
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import org.json.JSONObject
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -49,6 +50,14 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var streamingOn by mutableStateOf(store.streamingEnabled)
         private set
+    var streamAnim by mutableStateOf(store.streamAnim)
+        private set
+    var instantScrollOn by mutableStateOf(store.instantScroll)
+        private set
+    var blurOffOn by mutableStateOf(store.blurOff)
+        private set
+    var blurOnOn by mutableStateOf(store.blurOn)
+        private set
     var testStatus by mutableStateOf("")
         private set
     var testOk by mutableStateOf(false)
@@ -85,6 +94,21 @@ class ChatState(val store: Store) : ViewModel() {
         private set
     var allowWebSearch by mutableStateOf(store.allowWebSearch)
         private set
+    var allowGithub by mutableStateOf(store.allowGithub)
+        private set
+    var allowWebReader by mutableStateOf(store.allowWebReader)
+        private set
+    var allowSocial by mutableStateOf(store.allowSocial)
+        private set
+    var allowMemory by mutableStateOf(store.allowMemory)
+        private set
+    var socialEndpoint by mutableStateOf(store.socialEndpoint)
+        private set
+    var socialToken by mutableStateOf(store.socialToken)
+        private set
+    /** Dinaikkan setiap memori lokal berubah supaya layar Memori ikut menyegarkan. */
+    var memoryVersion by mutableStateOf(0)
+        private set
     var fetchingModels by mutableStateOf(false)
         private set
     var fetchingModelsFor by mutableStateOf<String?>(null)
@@ -92,6 +116,12 @@ class ChatState(val store: Store) : ViewModel() {
     var testingModelsFor by mutableStateOf<String?>(null)
         private set
     var updateReadyVersion by mutableStateOf(store.updateVersion)
+        private set
+    var updateDownloading by mutableStateOf(store.updateDownloading)
+        private set
+    var updateProgress by mutableStateOf(store.updateProgress)
+        private set
+    var updateDownloadVersion by mutableStateOf(store.updateDownVersion)
         private set
 
     /** Status hasil muat/uji model per provider supaya tidak tercampur antar provider. */
@@ -433,6 +463,26 @@ class ChatState(val store: Store) : ViewModel() {
         store.streamingEnabled = v
     }
 
+    fun applyStreamAnim(v: Boolean) {
+        streamAnim = v
+        store.streamAnim = v
+    }
+
+    fun applyInstantScroll(v: Boolean) {
+        instantScrollOn = v
+        store.instantScroll = v
+    }
+
+    fun applyBlurOff(v: Boolean) {
+        blurOffOn = v
+        store.blurOff = v
+    }
+
+    fun applyBlurOn(v: Boolean) {
+        blurOnOn = v
+        store.blurOn = v
+    }
+
     fun setTheme(mode: String) {
         themeMode = mode
         store.themeMode = mode
@@ -456,6 +506,53 @@ class ChatState(val store: Store) : ViewModel() {
     }
 
     fun applyWidget(v: Boolean) { allowWidget = v; store.allowWidget = v }
+    fun applyGithub(v: Boolean) { allowGithub = v; store.allowGithub = v }
+    fun applyWebReader(v: Boolean) { allowWebReader = v; store.allowWebReader = v }
+    fun applySocial(v: Boolean) { allowSocial = v; store.allowSocial = v }
+    fun applyMemory(v: Boolean) { allowMemory = v; store.allowMemory = v }
+
+    fun setSocialEndpoint(v: String) {
+        socialEndpoint = v.trim()
+        store.socialEndpoint = v
+    }
+
+    fun setSocialToken(v: String) {
+        socialToken = v.trim()
+        store.socialToken = v
+    }
+
+    // ---------- memori lokal (dipakai layar Memori) ----------
+    fun memoryCore(): List<CoreEntry> = store.memory.coreAll()
+
+    fun memoryNotes(query: String = "", limit: Int = 100): List<MemoryNote> = store.memory.searchNotes(query, limit)
+
+    fun memoryNoteCount(): Int = store.memory.noteCount()
+
+    fun saveMemoryNote(id: Long?, title: String, content: String, tags: String): Long {
+        val saved = if (id == null || id <= 0L) {
+            store.memory.saveNote(convId ?: "manual", title, content, tags)
+        } else {
+            store.memory.updateNote(id, title, content, tags)
+            id
+        }
+        memoryVersion++
+        return saved
+    }
+
+    fun deleteMemoryNote(id: Long) {
+        store.memory.deleteNote(id)
+        memoryVersion++
+    }
+
+    fun saveMemoryCore(key: String, content: String) {
+        if (key.isNotBlank()) store.memory.upsertCore(key, content)
+        memoryVersion++
+    }
+
+    fun deleteMemoryCore(key: String) {
+        store.memory.deleteCore(key)
+        memoryVersion++
+    }
 
     fun testConnection() {
         if (testing) return
@@ -465,7 +562,7 @@ class ChatState(val store: Store) : ViewModel() {
         val token = ++testToken
         val testedModel = model
         val version = healthVersion(p.id)
-        ApiClient.testConnection(baseUrl, apiKey, model, p.anthropic) { result, ok ->
+        ApiClient.testConnection(baseUrl, apiKey, model, p.anthropic, { result, ok ->
             main.post {
                 if (token != testToken) return@post
                 testing = false
@@ -476,7 +573,7 @@ class ChatState(val store: Store) : ViewModel() {
                     saveProviders()
                 }
             }
-        }
+        }, free = p.id == Providers.FREE_PROVIDER_ID)
     }
 
     // ---------- lampiran ----------
@@ -525,7 +622,8 @@ class ChatState(val store: Store) : ViewModel() {
         val t = text.trim()
         if ((t.isEmpty() && attachments.isEmpty()) || streaming || runningConvId != null) return
         if (!isConfigured()) {
-            messages.add(Msg(role = "error", content = "Isi API key dan pilih model terlebih dahulu.", providerId = providerId))
+            val needKey = provider().requiresKey
+            messages.add(Msg(role = "error", content = if (needKey) "Isi API key dan pilih model terlebih dahulu." else "Pilih model terlebih dahulu di Pengaturan.", providerId = providerId))
             if (!setupPromptDismissed) setupPrompt = true
             return
         }
@@ -626,13 +724,20 @@ class ChatState(val store: Store) : ViewModel() {
         text.replace(Regex("@@web[^@\n]{0,180}@@"), "").replace(Regex("\n{3,}"), "\n\n").trim()
 
     private fun buildSystem(): String {
-        val noNet = if (allowWebSearch) "" else ", atau internet"
+        val netOn = allowWebSearch || allowGithub || allowWebReader || allowSocial
+        val noNet = if (netOn) "" else ", atau internet"
         val sb = StringBuilder(
             "Kamu TIDAK punya akses ke berkas, folder, kamera$noNet di perangkat pengguna. " +
                 "Jangan pernah mengaku bisa membuka atau membaca folder perangkat; " +
                 "pengguna hanya bisa melampirkan berkas lewat tombol +.\n\n"
         )
         sb.append(systemPrompt)
+        if (allowMemory) {
+            val core = runCatching { store.memory.coreText(1000) }.getOrDefault("")
+            if (core.isNotBlank()) {
+                sb.append("\n\n[MEMORI USER]\n").append(core)
+            }
+        }
         val caps = capabilityInstructions()
         if (caps.isNotBlank()) sb.append("\n\n").append(caps)
         sb.append("\n\n").append(LiveInfo.nowContext())
@@ -685,6 +790,27 @@ class ChatState(val store: Store) : ViewModel() {
             sb.append("- Kamu punya akses pencarian web. Kalau butuh informasi terbaru, fakta yang bisa berubah, atau pengguna meminta, jangan menjawab dari ingatan. Tulis tepat satu baris: @@web topik pencarian@@ lalu berhenti menulis.\n")
             sb.append("Setelah hasil pencarian masuk, jawab memakai hasil itu dan sebutkan sumbernya berupa tautan. Kamu boleh meminta satu pencarian lanjutan dengan cara yang sama, maksimal dua kali per jawaban. Jangan pernah menyebut mekanisme ini; cukup lakukan.\n")
         }
+        val githubOn = allowGithub
+        val webReaderOn = allowWebReader
+        val socialOn = allowSocial
+        val memoryOn = allowMemory
+        if (!provider().anthropic && (githubOn || webReaderOn || socialOn || memoryOn)) {
+            sb.append("\nKamu punya akses TOOLS lewat function calling untuk tugas berikut. Panggil tool lewat mekanisme function calling, jangan menulis panggilan tool sebagai teks jawaban. Setelah hasil tool dikembalikan, lanjutkan dan jawab pengguna. Jangan pernah menyebut nama teknis tool atau mekanisme ini kepada pengguna.\n")
+            if (githubOn) {
+                sb.append("- GitHub Reader: \u0060github_list_files\u0060(owner, repo, branch?, force_refresh?) untuk daftar file repo publik (di-cache 20 menit), dan \u0060github_read_file\u0060(owner, repo, path, branch?) untuk membaca isi file. ")
+                sb.append("Gunakan \u0060github_list_files\u0060 hanya sekali di awal saat mengenal repo baru, atau jika user meminta cek update (\u0060force_refresh: true\u0060). Setelah tahu path file, selalu gunakan \u0060github_read_file\u0060.\n")
+            }
+            if (webReaderOn) {
+                sb.append("- Pembaca halaman web: \u0060read_webpage\u0060(url) mengembalikan teks/Markdown bersih dari sebuah URL. Gunakan kalau user memberi tautan atau butuh isi halaman tertentu; ringkas hasilnya agar hemat token.\n")
+            }
+            if (socialOn) {
+                sb.append("- Video sosial: \u0060fetch_social_video\u0060(url, platform) mengambil metadata/transkrip YouTube/TikTok lewat endpoint crawler yang diatur pengguna. Kalau hasil tool mengatakan endpoint belum diatur, sampaikan instruksi singkat itu ke pengguna.\n")
+            }
+            if (memoryOn) {
+                sb.append("- Memori inti: \u0060update_core_memory\u0060(key, content). Gunakan \u0060update_core_memory\u0060 hanya untuk fakta permanen tentang user. Fakta yang sudah tersimpan tampil di blok [MEMORI USER] pada system prompt; jangan menyebut blok itu ke pengguna.\n")
+                sb.append("- Catatan sesi: \u0060save_note\u0060(title, content, tags?), \u0060search_notes\u0060(query), \u0060list_recent_notes\u0060(limit?), \u0060delete_note\u0060(id). Gunakan \u0060save_note\u0060 hanya untuk keputusan penting, progres proyek, atau saat user meminta 'ingat ini'. Jika user merujuk ke obrolan/proyek lama, panggil \u0060search_notes\u0060 atau \u0060list_recent_notes\u0060 terlebih dahulu.\n")
+            }
+        }
         return sb.toString().trim()
     }
 
@@ -707,6 +833,20 @@ class ChatState(val store: Store) : ViewModel() {
         val startedAt = System.currentTimeMillis()
         val searchLog = StringBuilder()
         var lastPersist = 0L
+
+        // Snapshot pengaturan tools untuk seluruh proses jawaban ini.
+        val gitOn = allowGithub
+        val webReadOn = allowWebReader
+        val socialOn = allowSocial
+        val memOn = allowMemory
+        val socialUrl = socialEndpoint
+        val socialTok = socialToken
+        val toolDefs = if (p.anthropic) null
+            else LocalTools.definitions(gitOn, webReadOn, socialOn, memOn).takeIf { it.length() > 0 }
+        var pendingToolCalls: List<ToolCall> = emptyList()
+        var toolRounds = 0
+        var toolsDisabled = false
+        val maxToolRounds = 6
 
         val runConv = convId ?: System.currentTimeMillis().toString().also { convId = it }
         val runList = messages
@@ -831,6 +971,7 @@ class ChatState(val store: Store) : ViewModel() {
             reasoningBuf.setLength(0)
             rawBuf.setLength(0)
             thinkMs = 0L
+            pendingToolCalls = emptyList()
             setStatus("")
             ApiClient.streamChat(
                 endpoint, runKey, runModel, history, temperature, thinkingLevel, p, h,
@@ -856,8 +997,57 @@ class ChatState(val store: Store) : ViewModel() {
                 onUsage = { n ->
                     if (n > 0) tokensUsed = n
                 },
+                onToolCalls = { calls ->
+                    pendingToolCalls = calls
+                },
                 onDone = {
                     if (handle !== h) return@streamChat
+                    val calls = pendingToolCalls
+                    if (calls.isNotEmpty()) {
+                        pendingToolCalls = emptyList()
+                        if (toolRounds >= maxToolRounds) {
+                            fail("Batas pemanggilan tool tercapai (" + maxToolRounds + " ronde). Coba persempit permintaan.")
+                            return@streamChat
+                        }
+                        toolRounds++
+                        val toolCtx = ToolContext(
+                            store = store,
+                            memory = store.memory,
+                            sessionId = runConv,
+                            socialEndpoint = socialUrl,
+                            socialToken = socialTok,
+                            onStatus = { s -> setStatus(s) }
+                        )
+                        history.add(ChatMsg("assistant", contentBuf.toString(), toolCalls = calls))
+                        for (c in calls) {
+                            if (handle !== h) return@streamChat
+                            setStatus("Menjalankan tool: " + c.name + "…")
+                            val parsed = runCatching {
+                                JSONObject(if (c.arguments.isBlank()) "{}" else c.arguments)
+                            }.getOrNull()
+                            val result = if (parsed == null) {
+                                "Argumen tool tidak valid (bukan JSON object)."
+                            } else {
+                                LocalTools.execute(c.name, parsed, toolCtx)
+                            }
+                            history.add(ChatMsg("tool", result.ifBlank { "(tool tidak mengembalikan output)" }, toolCallId = c.id))
+                        }
+                        if (handle !== h) return@streamChat
+                        // Kosongkan buffer sebelum ronde jawaban final; status tetap terlihat di UI.
+                        contentBuf.setLength(0)
+                        reasoningBuf.setLength(0)
+                        rawBuf.setLength(0)
+                        thinkMs = 0L
+                        main.post {
+                            if (handle !== h) return@post
+                            val idx = runList.lastIndex
+                            if (idx >= 0 && runList[idx].role == "assistant") {
+                                runList[idx] = runList[idx].copy(content = "", reasoning = "", status = "Menyiapkan jawaban…")
+                            }
+                        }
+                        runRound()
+                        return@streamChat
+                    }
                     val text = contentBuf.toString()
                     val q = webQuery(text)
                     if (allowWebSearch && q != null && round < 2) {
@@ -884,7 +1074,23 @@ class ChatState(val store: Store) : ViewModel() {
                         finish()
                     }
                 },
-                onError = { err -> fail(err) }
+                onError = { err ->
+                    if (!toolsDisabled && toolDefs != null && toolRounds == 0 &&
+                        (err.contains("(400)") || err.contains("tool", true) || err.contains("function", true))
+                    ) {
+                        // Sebagian provider OpenAI-compatible belum mendukung tools: coba ulang tanpa tools.
+                        toolsDisabled = true
+                        if (contentBuf.isBlank() && reasoningBuf.isBlank()) {
+                            setStatus("Provider tidak mendukung tool, mencoba tanpa tool…")
+                            runRound()
+                        } else {
+                            fail(err)
+                        }
+                    } else {
+                        fail(err)
+                    }
+                },
+                tools = if (toolsDisabled) null else toolDefs
             )
         }
 
@@ -1019,10 +1225,44 @@ class ChatState(val store: Store) : ViewModel() {
         val ready = store.updateVersion
         if (ready.isNotBlank() && (!store.updateApkExists() || !Updates.isNewer(ready, BuildConfig.VERSION_NAME))) {
             store.clearDownloadedUpdate()
+            store.updateProgress = -1
+            store.updateDownloading = false
             updateReadyVersion = ""
+            updateDownloading = false
+            updateProgress = -1
         } else {
+            // Proses bisa mati saat unduhan berjalan; tanpa layanan aktif, progres lama dibuang.
+            if (store.updateDownloading && !UpdateService.isActive()) {
+                store.updateDownloading = false
+                store.updateProgress = -1
+            }
             updateReadyVersion = ready
+            updateDownloading = store.updateDownloading
+            val p = store.updateProgress
+            updateProgress = when {
+                updateDownloading -> p.coerceIn(0, 100)
+                ready.isNotBlank() && p < 100 -> 100
+                else -> p
+            }
         }
+    }
+
+    /** Dipanggil saat dialog pembaruan memulai unduhan di latar belakang. */
+    fun beginUpdateDownload(version: String) {
+        updateDownloading = true
+        updateProgress = 0
+        updateDownloadVersion = version
+        store.updateDownloading = true
+        store.updateProgress = 0
+        store.updateDownVersion = version
+    }
+
+    /** Progres live dari UpdateService lewat broadcast. */
+    fun onUpdateProgress(version: String, pct: Int, downloading: Boolean) {
+        if (version.isNotBlank()) updateDownloadVersion = version
+        updateDownloading = downloading
+        updateProgress = pct.coerceIn(-1, 100)
+        if (pct >= 100 && !downloading) refreshUpdateState()
     }
 
     /** Tampilkan dialog pasang untuk pembaruan yang sudah terunduh (mis. dari notifikasi). */
@@ -1133,12 +1373,26 @@ class ChatState(val store: Store) : ViewModel() {
         systemPrompt = Providers.DEFAULT_SYSTEM_PROMPT
         userNameTxt = Providers.DEFAULT_USER_NAME
         streamingOn = true
+        streamAnim = store.streamAnim
+        instantScrollOn = store.instantScroll
+        blurOffOn = store.blurOff
+        blurOnOn = store.blurOn
+        updateDownloading = false
+        updateProgress = -1
+        updateDownloadVersion = ""
         thinkingLevel = store.thinking
         showReasoning = true
         allowBlob = true
         allowHtml = true
         allowWidget = true
         allowWebSearch = store.allowWebSearch
+        allowGithub = store.allowGithub
+        allowWebReader = store.allowWebReader
+        allowSocial = store.allowSocial
+        allowMemory = store.allowMemory
+        socialEndpoint = store.socialEndpoint
+        socialToken = store.socialToken
+        memoryVersion++
         autoTest = store.autoTestModels
         updateAuto = store.updateCheck
         setupPromptDismissed = store.setupPromptDismissed

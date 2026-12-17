@@ -44,6 +44,9 @@ fun BloomPopover(
     content: @Composable () -> Unit
 ) {
     val p = ai()
+    // Bayangan elevasi Material pada DropdownMenu menghasilkan blob gelap ganda di bawah menu
+    // (terutama di atas bubble chat). Popover Bloom dibuat datar: kartu surface + hairline border,
+    // tanpa shadowElevation, supaya bayangannya bersih dan konsisten di tema terang maupun gelap.
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -51,7 +54,7 @@ fun BloomPopover(
         shape = RoundedCornerShape(16.dp),
         containerColor = p.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 14.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, p.hair)
     ) {
         content()

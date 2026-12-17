@@ -13,29 +13,33 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/**
+ * Ketiga font di bawah adalah variable font dengan sumbu wght bawaan 400.
+ * Parameter weight pada Font() hanya dipakai untuk mencocokkan slot, bukan mengubah
+ * sumbu variable font — tanpa variationSettings semua teks jatuh ke Regular.
+ */
+private fun vf(resId: Int, weight: FontWeight) = Font(
+    resId = resId,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+)
+
+private fun variableFamily(resId: Int) = FontFamily(
+    vf(resId, FontWeight.Normal),
+    vf(resId, FontWeight.Medium),
+    vf(resId, FontWeight.SemiBold),
+    vf(resId, FontWeight.Bold)
+)
+
 /** Font stack dari guide: Plus Jakarta Sans untuk display, Inter untuk UI, JetBrains Mono untuk kode. */
 object AiFonts {
-    val display = FontFamily(
-        Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-        Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-        Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-        Font(R.font.plus_jakarta_sans, FontWeight.Bold)
-    )
-    val body = FontFamily(
-        Font(R.font.inter, FontWeight.Normal),
-        Font(R.font.inter, FontWeight.Medium),
-        Font(R.font.inter, FontWeight.SemiBold),
-        Font(R.font.inter, FontWeight.Bold)
-    )
-    val mono = FontFamily(
-        Font(R.font.jetbrains_mono, FontWeight.Normal),
-        Font(R.font.jetbrains_mono, FontWeight.Medium),
-        Font(R.font.jetbrains_mono, FontWeight.SemiBold),
-        Font(R.font.jetbrains_mono, FontWeight.Bold)
-    )
+    val display = variableFamily(R.font.plus_jakarta_sans)
+    val body = variableFamily(R.font.inter)
+    val mono = variableFamily(R.font.jetbrains_mono)
 }
 
 data class AiPalette(

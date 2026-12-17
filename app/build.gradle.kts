@@ -12,8 +12,8 @@ android {
         applicationId = "project.alan.aichat"
         minSdk = 24
         targetSdk = 34
-        versionCode = 28
-        versionName = "0.8.5"
+        versionCode = 29
+        versionName = "0.8.6"
     }
 
     // Keystore TIDAK disimpan di repo. Saat build, file release.jks dibuat dari
