@@ -831,8 +831,8 @@ private fun SocialEndpointDialog(state: ChatState, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                state.setSocialEndpoint(endpoint)
-                state.setSocialToken(token)
+                state.applySocialEndpoint(endpoint)
+                state.applySocialToken(token)
                 onDismiss()
             }) { Text("Simpan", fontWeight = FontWeight.SemiBold) }
         },

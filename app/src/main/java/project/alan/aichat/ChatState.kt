@@ -511,12 +511,12 @@ class ChatState(val store: Store) : ViewModel() {
     fun applySocial(v: Boolean) { allowSocial = v; store.allowSocial = v }
     fun applyMemory(v: Boolean) { allowMemory = v; store.allowMemory = v }
 
-    fun setSocialEndpoint(v: String) {
+    fun applySocialEndpoint(v: String) {
         socialEndpoint = v.trim()
         store.socialEndpoint = v
     }
 
-    fun setSocialToken(v: String) {
+    fun applySocialToken(v: String) {
         socialToken = v.trim()
         store.socialToken = v
     }
