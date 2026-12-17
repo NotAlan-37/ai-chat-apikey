@@ -356,7 +356,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                         else -> 20.sp
                     }
                     Text(
-                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
+                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now, if (b.level >= 5) p.ink2 else p.ink),
                         fontSize = size,
                         lineHeight = lh,
                         fontWeight = FontWeight.Bold,
@@ -367,7 +367,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                 }
                 is Blk.Paragraph -> Box {
                     Text(
-                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
+                        fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now, p.ink),
                         fontSize = 15.sp,
                         lineHeight = 24.3.sp,
                         color = p.ink,
@@ -389,7 +389,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                     Spacer(Modifier.width(9.dp))
                     Box(Modifier.weight(1f)) {
                         Text(
-                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
+                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now, p.ink),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
@@ -403,7 +403,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                     )
                     Box(Modifier.weight(1f)) {
                         Text(
-                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now),
+                            fadedInline(mdInline(b.text, p.fill, p.ink, p.accent, refs), fl, now, p.ink),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink
                         )
                     }
@@ -416,7 +416,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                     Spacer(Modifier.width(11.dp))
                     Box(Modifier.weight(1f)) {
                         Text(
-                            fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now),
+                            fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now, p.ink2),
                             fontSize = 15.sp, lineHeight = 24.3.sp, color = p.ink2
                         )
                     }
@@ -444,7 +444,7 @@ fun MdView(segment: String, fade: StreamFade? = null) {
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp)
                     )
                     Text(
-                        fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now),
+                        fadedInline(mdInline(b.text, p.fill, p.ink2, p.accent, refs), fl, now, p.muted),
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = p.muted, modifier = Modifier.weight(1f)
                     )
                 }

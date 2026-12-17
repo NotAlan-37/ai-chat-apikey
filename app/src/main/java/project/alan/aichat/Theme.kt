@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.sp
  * Parameter weight pada Font() hanya dipakai untuk mencocokkan slot, bukan mengubah
  * sumbu variable font — tanpa variationSettings semua teks jatuh ke Regular.
  */
+@OptIn(ExperimentalTextApi::class)
 private fun vf(resId: Int, weight: FontWeight) = Font(
     resId = resId,
     weight = weight,

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -94,7 +95,12 @@ fun rememberStreamFade(msgId: String, content: String, enabled: Boolean): Stream
  * Terapkan alpha fade pada ekor [base] (karakter terbaru). Batch terbaru
  * berada paling dekat ujung teks; alpha naik 0 -> 1 dengan ease-out kubik.
  */
-fun fadedInline(base: AnnotatedString, fade: StreamFade?, nowNanos: Long): AnnotatedString {
+fun fadedInline(
+    base: AnnotatedString,
+    fade: StreamFade?,
+    nowNanos: Long,
+    fadeColor: Color
+): AnnotatedString {
     if (fade == null || fade.batches.isEmpty()) return base
     val len = base.text.length
     if (len <= 0) return base
@@ -122,7 +128,9 @@ fun fadedInline(base: AnnotatedString, fade: StreamFade?, nowNanos: Long): Annot
     return buildAnnotatedString {
         append(base)
         for (s in spans) {
-            if (s.first < s.second) addStyle(SpanStyle(alpha = s.third), s.first, s.second)
+            if (s.first < s.second) {
+                addStyle(SpanStyle(color = fadeColor.copy(alpha = fadeColor.alpha * s.third)), s.first, s.second)
+            }
         }
     }
 }

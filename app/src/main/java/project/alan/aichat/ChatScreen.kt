@@ -35,6 +35,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -325,29 +326,11 @@ fun ChatScreen(state: ChatState) {
                     }
                 }
             }
-            AnimatedVisibility(
+            ScrollDownButton(
                 visible = showScrollDown,
-                enter = fadeIn(tween(ScrollV2.fadeMs)) + slideInVertically(tween(ScrollV2.fadeMs)) { it / 3 } + scaleIn(tween(ScrollV2.fadeMs), initialScale = 0.8f),
-                exit = fadeOut(tween(ScrollV2.fadeMs)) + slideOutVertically(tween(ScrollV2.fadeMs)) { it / 3 } + scaleOut(tween(ScrollV2.fadeMs), targetScale = 0.8f),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
-            ) {
-                Box(
-                    Modifier.size(ScrollV2.sizePx.dp)
-                        .shadow(8.dp, CircleShape, clip = false)
-                        .clip(CircleShape).background(p.surface)
-                        .border(1.dp, p.hair, CircleShape)
-                        .graphicsLayer { alpha = ScrollV2.opacity }
-                        .bloomClickable(pressedScale = 0.9f) { startScrollToBottom() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        ImageVector.vectorResource(R.drawable.ic_bloom_chevron_down),
-                        contentDescription = "Gulir ke bawah",
-                        tint = p.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp),
+                onClick = { startScrollToBottom() }
+            )
         }
 
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -468,6 +451,38 @@ private fun ChatHeader(state: ChatState, onModels: () -> Unit, onHistory: () -> 
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.hair.copy(alpha = 0.7f)))
         }
       }
+    }
+}
+
+@Composable
+private fun ScrollDownButton(visible: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = ai()
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(ScrollV2.fadeMs)) +
+            slideInVertically(tween(ScrollV2.fadeMs)) { it / 3 } +
+            scaleIn(tween(ScrollV2.fadeMs), initialScale = 0.8f),
+        exit = fadeOut(tween(ScrollV2.fadeMs)) +
+            slideOutVertically(tween(ScrollV2.fadeMs)) { it / 3 } +
+            scaleOut(tween(ScrollV2.fadeMs), targetScale = 0.8f),
+        modifier = modifier
+    ) {
+        Box(
+            Modifier.size(ScrollV2.sizePx.dp)
+                .shadow(8.dp, CircleShape, clip = false)
+                .clip(CircleShape).background(p.surface)
+                .border(1.dp, p.hair, CircleShape)
+                .graphicsLayer { alpha = ScrollV2.opacity }
+                .bloomClickable(pressedScale = 0.9f, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                ImageVector.vectorResource(R.drawable.ic_bloom_chevron_down),
+                contentDescription = "Gulir ke bawah",
+                tint = p.accent,
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 
